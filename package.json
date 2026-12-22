@@ -1,0 +1,17 @@
+{
+  "name": "ha-vac-map",
+  "version": "0.1.0",
+  "description": "A live 3D plan of your home for Home Assistant, made from your robot vacuum's map.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "demo": "node build.mjs && node demo/serve.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.188.0"
+  }
+}
