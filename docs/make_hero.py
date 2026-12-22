@@ -1,4 +1,4 @@
-"""Hero picture ideas for the README, from the demo's made-up house. Run after a build: python docs/make_hero.py <out folder> [a b c d]"""
+"""Hero picture ideas for the README, from the demo's made-up house. Run after a build: python docs/make_hero.py <out folder> [a b c d e]"""
 import base64
 import io
 import subprocess
@@ -9,13 +9,13 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 OUT = Path(sys.argv[1])
-WANT = sys.argv[2:] or list("abcd")
+WANT = sys.argv[2:] or list("abcde")
 URL = "http://127.0.0.1:8099/demo/?"
 LOGO = base64.b64encode((Path(__file__).parent / "brand" / "logo@2x.png").read_bytes()).decode()
 ICON = base64.b64encode((Path(__file__).parent / "brand" / "icon.png").read_bytes()).decode()
-CSS = """*{margin:0;box-sizing:border-box}body{width:1600px;height:800px;overflow:hidden;position:relative;color:#f3ead2;font-family:-apple-system,'SF Pro Display',Inter,sans-serif;
+CSS = """*{margin:0;box-sizing:border-box}body{width:1600px;height:100vh;overflow:hidden;position:relative;color:#f3ead2;font-family:-apple-system,'SF Pro Display',Inter,sans-serif;
   background:radial-gradient(1100px 700px at 50% 42%,#1b1d2b 0,#0b0b10 60%,#050506 100%)} img{position:absolute;display:block}
-  h1{font-family:Didot,'Bodoni 72',serif;font-weight:400;position:absolute;background:linear-gradient(#f9ebb8,#d8ad48 55%,#a8781f);-webkit-background-clip:text;color:transparent;letter-spacing:1px;line-height:1.12}
+  h1{font-family:Didot,'Bodoni 72',serif;font-weight:400;position:absolute;background:linear-gradient(#f9ebb8,#d8ad48 55%,#a8781f);-webkit-background-clip:text;color:transparent;letter-spacing:1px;line-height:1.12;padding-bottom:.18em}
   p{position:absolute;color:#b9b3a4;font-size:24px;letter-spacing:.2px}.gold{color:#d8ad48}.rule{position:absolute;height:1px;background:linear-gradient(90deg,transparent,#d8ad48aa,transparent)}"""
 RENDER = """async ([w, h, az, zoom, floor, sky, off, flat]) => { const el = demo.el;
   if (off === 'garage') for (const e of ['light.garage', 'light.garage_lamp']) demo.set(e, 'on', { rgb_color: [255, 226, 190], brightness: 150 });
@@ -28,7 +28,9 @@ RENDER = """async ([w, h, az, zoom, floor, sky, off, flat]) => { const el = demo
     const fl = el._floors[0], floorMesh = fl.g.children.find((q) => Array.isArray(q.material) && q.material[0].map), Tex = floorMesh.material[0].map.constructor, rip = el._rooms[0].ripple[0], Plane = el._tvs[0].glow.geometry.constructor;
     const t = new Tex(c); t.colorSpace = 'srgb'; const mat = rip.material.clone(); mat.color.setHex(0xffffff); mat.map = t; mat.opacity = 1; mat.toneMapped = false;
     const W = m.width * 1.25, H = m.height * 1.25, g = new Plane(W, H); g.rotateX(-Math.PI / 2); const q = new rip.constructor(g, mat); q.position.set(W / 2, 0, H / 2);
-    for (const o of fl.g.children) o.visible = false; fl.g.add(q); }
+    const walls = fl.g.children.filter((o) => Array.isArray(o.material) && !o.material[0].map && !o.userData.pick);
+    for (const o of fl.g.children) o.visible = flat === 'walls' && walls.includes(o);
+    if (flat === 'walls') { const w = walls[0].material; w[0].color.setHex(0xe2c27a); w[1].color.setHex(0x8b93ad); } fl.g.add(q); }
   el._r.render(el._scene, el._camera); return el._r.domElement.toDataURL(); }"""
 MAP = """async () => { const { FLOORS, drawMap } = await import('./house.mjs'); const m = drawMap(FLOORS[0], { zone: false, robot: [860, 560] }), c = document.createElement('canvas'); c.width = m.width; c.height = m.height;
   c.getContext('2d').putImageData(new ImageData(m.data, m.width, m.height), 0, 0); return c.toDataURL(); }"""
@@ -58,8 +60,8 @@ with sync_playwright() as p:
         pg.close()
         return picture(d, crop)
 
-    def page(name, body):
-        pg = b.new_page(viewport={"width": 1600, "height": 800}, device_scale_factor=1.5)
+    def page(name, body, h=800):
+        pg = b.new_page(viewport={"width": 1600, "height": h}, device_scale_factor=1.5)
         pg.set_content(f"<style>{CSS}</style>{body}")
         pg.wait_for_timeout(400)
         pg.screenshot(path=str(OUT / f"hero-{name}.png"))
@@ -91,6 +93,12 @@ with sync_playwright() as p:
         cut = lambda im, clip: tag(im, 0, 0, 10).replace("left:0px;top:0px;width:10px;", full.replace("position:absolute;", "") + ";")  # noqa: E731
         page("d", f"""<div style="position:absolute;inset:0;clip-path:polygon(0 0,800px 0,540px 800px,0 800px)">{cut(flat, 0)}</div><div style="position:absolute;inset:0;clip-path:polygon(800px 0,1600px 0,1600px 800px,540px 800px)">{cut(three, 0)}</div>
           <svg style="position:absolute;inset:0" width="1600" height="800"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0.16" stop-color="#d8ad48" stop-opacity="0"/><stop offset="0.35" stop-color="#ffeebb"/><stop offset="0.7" stop-color="#d8ad48"/><stop offset="0.95" stop-color="#d8ad48" stop-opacity="0"/></linearGradient></defs><path d="M798.7 0L801.3 0L541.3 800L538.7 800Z" fill="url(#g)"/></svg>
-          <h1 style="left:0;right:0;top:40px;text-align:center;font-size:58px">From vacuum map to living home.</h1>""")
+          <h1 style="left:0;right:0;top:40px;text-align:center;font-size:58px">Build your floor plan from a vacuum map.</h1>""")
+    if "e" in WANT:  # building it: the map, the walls, the home
+        head = "Build your floor plan from a vacuum map."
+        steps = [("The map", house("dark&width=440", flat=True)), ("The walls", house("dark&width=440", flat="walls", off=True)), ("Your home, live", house("dark&width=440", off="garage"))]
+        spots = [(28, 248, 460), (522, 212, 490), (1040, 172, 548)]
+        arrow = lambda x, y: f"""<svg style="position:absolute;left:{x}px;top:{y}px" width="64" height="36" viewBox="0 0 110 60" fill="none" stroke="#d8ad48" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 30H100M80 12l22 18-22 18"/></svg>"""  # noqa: E731
+        page("e", f"""<h1 style="left:0;right:0;top:48px;text-align:center;font-size:66px">{head}</h1>""" + "".join(tag(im, x, y, w) + f"""<p style="left:{x}px;width:{w}px;text-align:center;top:592px;font-size:23px;color:#cdbb8a;letter-spacing:.5px">{n}</p>""" for (n, im), (x, y, w) in zip(steps, spots)) + arrow(468, 372) + arrow(992, 372), 680)
     b.close()
 server.kill()

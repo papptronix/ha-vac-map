@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/brand/logo@2x.png" alt="Vac Map" width="400"></p>
 
-<h3 align="center">Your home, live in 3D. Made from your robot vacuum's map.</h3>
+<h3 align="center">A live 3D floor plan for Home Assistant.</h3>
 
 <p align="center">
   <a href="https://github.com/papptronix/ha-vac-map/releases/latest"><img src="https://img.shields.io/github/v/release/papptronix/ha-vac-map?color=c8922a&label=release" alt="Release"></a>
@@ -9,7 +9,7 @@
   <a href="https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml"><img src="https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
 </p>
 
-<p align="center"><img src="docs/hero.png" alt="One house: on the left as the flat, coloured map a vacuum makes, on the right in 3D with its rooms lit" width="880"></p>
+<p align="center"><img src="docs/hero.png" alt="Build your floor plan from a vacuum map: the flat, coloured map, then walls rising from it, then the finished 3D home with its rooms lit" width="880"></p>
 
 Your vacuum has already measured every room. Vac Map turns its map into a small 3D house on your dashboard that looks the
 way your home does right now.
