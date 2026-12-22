@@ -31,8 +31,6 @@ with sync_playwright() as p:
         pg.close()
         return im
 
-    rounded(shot("dark", 1180, 900), 40).save("docs/house.png", optimize=True)
-
     def sheet(pg):
         x, y = pg.evaluate("""() => { const el = demo.el, r = el._rooms.find((x) => x.r.name === 'Living room'), v = r.anchor.clone().project(el._camera), b = el._r.domElement.getBoundingClientRect();
           return [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; }""")

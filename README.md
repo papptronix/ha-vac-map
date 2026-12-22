@@ -1,108 +1,101 @@
-# Vac Map
+<p align="center"><img src="docs/brand/logo@2x.png" alt="Vac Map" width="400"></p>
 
-[![Release](https://img.shields.io/github/v/release/papptronix/ha-vac-map?color=3f5fc4&label=release)](https://github.com/papptronix/ha-vac-map/releases/latest)
-[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.1%2B-41BDF5?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
-[![HACS](https://img.shields.io/badge/HACS-Custom-41BDF5?logo=homeassistantcommunitystore&logoColor=white)](https://hacs.xyz/)
-[![Tests](https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml/badge.svg)](https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml)
-[![HACS validation](https://github.com/papptronix/ha-vac-map/actions/workflows/hacs.yml/badge.svg)](https://github.com/papptronix/ha-vac-map/actions/workflows/hacs.yml)
+<h3 align="center">Your home, live in 3D. Made from your robot vacuum's map.</h3>
 
-**A live 3D plan of your home, made from your robot vacuum's map.** Your vacuum has already measured every room. Vac Map
-turns its map into a little house on your dashboard, and lights it the way your home is lit right now.
+<p align="center">
+  <a href="https://github.com/papptronix/ha-vac-map/releases/latest"><img src="https://img.shields.io/github/v/release/papptronix/ha-vac-map?color=c8922a&label=release" alt="Release"></a>
+  <a href="https://www.home-assistant.io/"><img src="https://img.shields.io/badge/Home%20Assistant-2026.1%2B-41BDF5?logo=homeassistant&logoColor=white" alt="Home Assistant 2026.1 or later"></a>
+  <a href="https://hacs.xyz/"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5?logo=homeassistantcommunitystore&logoColor=white" alt="HACS custom repository"></a>
+  <a href="https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml"><img src="https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+</p>
 
-<p align="center"><img src="docs/house.png" alt="Vac Map on a wide screen: two floors of a house side by side, each room lit in its lights' own colours" width="860"></p>
+<p align="center"><img src="docs/hero.png" alt="One house: on the left as the flat, coloured map a vacuum makes, on the right in 3D with its rooms lit" width="880"></p>
 
-## What it shows
+Your vacuum has already measured every room. Vac Map turns its map into a small 3D house on your dashboard that looks the
+way your home does right now.
 
-- 💡 **Real light.** Each lit room glows in its lights' colour and brightness. Light spills through openings and stops at walls and shut doors.
-- ☀️ **The real sun.** Shadows fall the way they do outside, gold in the evening and blue at night.
-- 🌧️ **Your weather.** Clouds soften the sun. Rain, snow and fog fall around the house.
-- 🚪 **Doors and locks.** Doors swing open, the garage door rolls up, and anything open or unlocked is named in red.
-- 🏃 **Motion.** A soft glow in the room where something moves.
-- 🤖 **The vacuum itself**, driving through the rooms while it cleans.
-- 📺 **TVs** that light the room when they are on.
-- 🌡️ **Temperatures** in every room, and a tap on a room for its lights and readings.
+- 💡 **Light** in each room's real colour, spilling through doorways and stopping at walls
+- ☀️ **Sun and weather** as they are outside
+- 🚪 **Doors and locks** that open, close and warn you
+- 🌡️ **Temperature, motion and TVs** in every room
+- 🤖 **Your vacuum**, moving through the house as it cleans
 
-Tapping a room only opens its details, so nothing switches by accident. Everything runs in your browser from Home
-Assistant's own data. Nothing is sent anywhere.
+One card, nothing else to install. It runs in your browser, and nothing leaves your home.
 
-<p align="center"><img src="docs/phone.png" alt="Three phone screens: a floor by day, the same floor at night in the rain, and a room's lights and readings" width="860"></p>
-
-## What you need
-
-- A **Roborock** vacuum in Home Assistant's own [Roborock integration](https://www.home-assistant.io/integrations/roborock/), with a saved map. Rooms set up in the Roborock app come over with their names.
-- Another vacuum, or none? You can draw the rooms yourself in the card's setup screen.
+<p align="center"><img src="docs/phone.png" alt="Three phone screens: by day, at night in the rain, and a room's lights and readings" width="820"></p>
 
 ## Install
 
-1. In HACS (Settings → Marketplace in Home Assistant 2026.11 and later), open the menu and choose **Custom repositories**. Add `https://github.com/papptronix/ha-vac-map` with the type **Dashboard**, then download **Vac Map**.
-2. Reload the page in your browser.
-3. On a dashboard, choose **Edit → Add card → Vac Map**.
+1. In HACS, open **Custom repositories**, add `papptronix/ha-vac-map` as a **Dashboard** and download **Vac Map**.
+2. Reload the page, then add the **Vac Map** card to a dashboard.
 
-By hand instead: copy `dist/ha-vac-map.js` to `/config/www/` and add `/local/ha-vac-map.js` as a JavaScript module under Settings → Dashboards → Resources.
+You need a **Roborock** in Home Assistant's [Roborock integration](https://www.home-assistant.io/integrations/roborock/).
+With another vacuum, or none, you can draw the rooms yourself.
 
-## Set it up
+## Set up
 
-<p align="center"><img src="docs/setup.png" alt="The setup screen: a drawing of the floor with its rooms, openings and doors, and buttons for each step" width="420"></p>
+<img src="docs/setup.png" alt="The setup screen: a drawing of the floor with buttons for rooms, openings, doors and TVs" width="300" align="right">
 
-The card reads your map as soon as you add it: it finds the rooms, straightens the walls, fills in the furniture and finds
-the openings. Then finish it on the drawing:
+The card reads your map by itself: rooms, names, walls and openings. Then tap the drawing to finish it.
 
-1. **Rooms.** Tap a room, give it a name and pick its **area**. Its lights, temperature, motion and music come from the area. Rooms still without one are yellow.
-2. **Openings.** Tap a wall between two rooms to open it. Tap an opening to close it.
-3. **Doors.** Tap a wall to put in a door, then pick its sensor and lock. A door wider than 190 cm becomes a garage door.
-4. **TVs.** Tap the wall a TV hangs on.
-5. **Draw** a room the vacuum never sees, like stairs or a closet. **Erase** what isn't yours: vacuums also map what they see through windows and glass doors.
-6. **Direction and weather.** Turn each floor so they face the same way, say which way that is, and the sun will be right.
+- **Rooms:** pick each one's area. Its lights and sensors follow.
+- **Openings:** tap a wall to open it.
+- **Doors and TVs:** tap the wall they are on.
+- **Draw** what the vacuum never sees, like stairs.
+- **Erase** what isn't yours. Vacuums also map what they see through windows.
 
-Add a floor for each map. On a phone you swipe between floors. On a wide screen they stand side by side.
+Add a floor for each map. Turn them all the same way, say which way that is, and the sun will be right.
+
+<br clear="right">
 
 ## Moving around
 
-| | Phone or tablet | Mouse |
-|---|---|---|
-| A room's details | Tap | Click |
-| Turn | Twist two fingers | Drag with Shift or the right button |
-| Zoom | Pinch | Ctrl + wheel |
-| Move | Drag two fingers | Drag |
-| Other floor | Swipe sideways | The buttons on top |
+Tap a room for its lights and readings. Pinch to zoom, twist to turn, swipe for the next floor. With a mouse, drag to
+move, Shift + drag to turn, and Ctrl + wheel to zoom.
 
-## Options in YAML
+<details>
+<summary><b>Options in YAML</b></summary>
+<br>
 
-The setup screen writes all of this for you.
+The setup screen writes these for you.
 
 | Option | What it does |
 |---|---|
-| `north` | The compass direction the top of the plan faces, in degrees. Without it the sun has no direction. |
-| `weather` | A `weather` entity. |
-| `ground` | `false` leaves out the lawn. |
-| `floors[].surface` | `wood`, `carpet`, `tile`, `stone` or `concrete`. A room can have its own `surface`. |
-| `floors[].rotate` | Turns this floor: `0`, `90`, `180` or `270`. Each vacuum has its own idea of up, so floors may need different turns. |
-| `floors[].boards` | `x` runs the wood boards side to side. |
-| `floors[].rooms[].kind` | `garage`, `stairs`, or `open` for an area open to the floor below. |
-| `floors[].rooms[].lights`, `temperature`, `humidity`, `motion`, `media` | Your own entities instead of the area's. |
-| `floors[].rooms[].exclude` | Entities of the area to leave out. |
+| `north` | The compass direction the top of the plan faces, in degrees |
+| `weather` | A `weather` entity |
+| `ground` | `false` leaves out the lawn |
+| `floors[].rotate` | `0`, `90`, `180` or `270` |
+| `floors[].surface` | `wood`, `carpet`, `tile`, `stone` or `concrete`; a room can have its own |
+| `floors[].boards` | `x` runs wood boards side to side |
+| `rooms[].kind` | `garage`, `stairs`, or `open` for an area open to the floor below |
+| `rooms[].lights`, `temperature`, `humidity`, `motion`, `media` | Your own entities instead of the area's |
+| `rooms[].exclude` | Entities of the area to leave out |
 
-## Good to know
+</details>
 
-- The map is read once, when you set up the floor. If you change your rooms, press **Read the map again**: names and areas stay.
-- One map per floor. A second vacuum on the same floor can't be joined on yet, but you can draw its rooms.
-- Walls are straight and square. A round or slanted wall becomes a few steps.
-- The vacuum moves when Home Assistant gets a new map picture, about every half minute while it cleans.
-- Old wall tablets may find 3D heavy. The card draws only when something changes, moves or rains.
+<details>
+<summary><b>Good to know</b></summary>
+<br>
 
-Something wrong with how your map is read? [Open an issue](https://github.com/papptronix/ha-vac-map/issues). A map shows the inside of your home, so only attach one if you're comfortable with everyone seeing it.
+- Changed your rooms? Press **Read the map again**. Names and areas stay.
+- One map per floor for now. Draw the rooms of a second vacuum on the same floor.
+- Walls are straight and square, so a round wall becomes a few steps.
+- The vacuum moves each time Home Assistant gets a new map picture.
+- Without HACS: copy `dist/ha-vac-map.js` to `/config/www/` and add `/local/ha-vac-map.js` as a JavaScript module resource.
 
-## Development
+</details>
 
-```sh
-npm ci
-npm test          # reading maps, walls
-npm run demo      # the card on a made-up house: http://127.0.0.1:8099/demo/
-npm run build && pytest test_browser
-```
+<details>
+<summary><b>Development</b></summary>
+<br>
 
-`dist/ha-vac-map.js` is built from `src/`: run `npm run build` before you commit.
+`npm ci`, then `npm test` for reading maps, `npm run demo` for the card on a made-up house, and
+`npm run build && pytest test_browser` for the browser tests. Commit `dist` with your change.
 
-## License
+</details>
 
-MIT. Includes [three.js](https://threejs.org) (MIT) and icons from [Material Design Icons](https://pictogrammers.com) (Apache 2.0).
+## Help
+
+[Open an issue](https://github.com/papptronix/ha-vac-map/issues). A map shows the inside of your home, so only attach one if you're comfortable with everyone seeing it.
+
+MIT License. Built with [three.js](https://threejs.org) and [Material Design Icons](https://pictogrammers.com).
