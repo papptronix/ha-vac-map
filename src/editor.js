@@ -105,7 +105,8 @@ class VacMapEditor extends HTMLElement {
     if (!f) h += `<p class="hint">Add a floor to start: the lowest one first.</p>`;
     else {
       h += `<div class="g"><label>Name<input data-f="name" value="${esc(f.name || "")}" placeholder="Downstairs"></label>
-        <label>Map<select data-f="map">${opt(maps, f.map, "None (draw the rooms)")}</select></label><label>Floor<select data-f="surface">${opt(Object.entries(FLOORS), f.surface || "wood")}</select></label></div>`;
+        <label>Map<select data-f="map">${opt(maps, f.map, "None (draw the rooms)")}</select></label><label>Floor<select data-f="surface">${opt(Object.entries(FLOORS), f.surface || "wood")}</select></label>
+        <label>Turn this floor<select data-f="rotate">${opt([["0", "As on the map"], ["90", "A quarter right"], ["180", "Half way round"], ["270", "A quarter left"]], String(f.rotate ?? c.rotate ?? 0))}</select></label></div>`;
       if (!maps.length) h += `<p class="hint">No map pictures found. Vac Map uses the map of Home Assistant's Roborock integration (an <b>image</b> entity). You can also draw the rooms yourself.</p>`;
       if (f.map) h += `<div><button class="btn ${f.rooms?.length ? "" : "main"}" data-act="${f.rooms?.length ? "again" : "read"}"${this._busy ? " disabled" : ""}>${this._busy ? "Reading the map…" : f.rooms?.length ? "Read the map again" : "Read the map"}</button></div>`;
       if (this._err) h += `<p class="err" role="alert">${esc(this._err)}</p>`;
@@ -113,8 +114,7 @@ class VacMapEditor extends HTMLElement {
       if (f.rooms?.length || !f.map) h += `<div class="modes">${MODES.map(([k, n]) => `<button data-mode="${k}" class="${k === mode ? "on" : ""}">${n}</button>`).join("")}</div><p class="hint">${MODES.find((m) => m[0] === mode)[2]}</p>${this._svg(f)}${this._form(f)}`;
       h += `<div><button class="btn bad" data-act="${this._sure ? "gone" : "sure"}">${this._sure ? "Yes, delete this floor" : "Delete this floor"}</button></div>`;
     }
-    h += `<details class="box"${details ? " open" : ""}><summary>Direction and weather</summary><div class="g"><label>Turn the plan<select data-c="rotate">${opt([["0", "As on the map"], ["90", "A quarter right"], ["180", "Half way round"], ["270", "A quarter left"]], String(c.rotate || 0))}</select></label>
-      <label>The top of the plan faces<select data-c="north">${opt([["0", "North"], ["45", "North-east"], ["90", "East"], ["135", "South-east"], ["180", "South"], ["225", "South-west"], ["270", "West"], ["315", "North-west"]], c.north == null ? "" : String(c.north), "I don't know")}</select></label>
+    h += `<details class="box"${details ? " open" : ""}><summary>Direction and weather</summary><div class="g"><label>The top of the plan faces<select data-c="north">${opt([["0", "North"], ["45", "North-east"], ["90", "East"], ["135", "South-east"], ["180", "South"], ["225", "South-west"], ["270", "West"], ["315", "North-west"]], c.north == null ? "" : String(c.north), "I don't know")}</select></label>
       <label>Weather<select data-c="weather">${opt(ents(["weather"]), c.weather, "None")}</select></label><label>Ground around the house<select data-c="ground">${opt([["on", "Lawn"], ["off", "None"]], c.ground === false ? "off" : "on")}</select></label></div></details></div>`;
     this.shadowRoot.innerHTML = h;
     const svg = this.shadowRoot.querySelector("svg"); if (svg) this._touch(svg);
@@ -122,7 +122,7 @@ class VacMapEditor extends HTMLElement {
   }
 
   _svg(f) {
-    const t = turnFloor({ ...f, rooms: f.rooms || [] }, this._c.rotate), mode = this._mode, d = (rs) => rs.map((r) => "M" + r.map((p) => p.join()).join("L") + "Z").join("");
+    const t = turnFloor({ ...f, rooms: f.rooms || [] }, f.rotate ?? this._c.rotate), mode = this._mode, d = (rs) => rs.map((r) => "M" + r.map((p) => p.join()).join("L") + "Z").join("");
     const b = t.rooms.length ? boxOf(t.rooms.flatMap((r) => r.points)) : [0, 0, 1000, 800], m = 120, sz = Math.max(b[2] - b[0], b[3] - b[1]) / 26, line = (s, cls) => `<line x1="${s[0]}" y1="${s[1]}" x2="${s[2]}" y2="${s[3]}" class="${cls}"/>`;
     const w = wallsOf(t), p = this._pick;
     return `<svg viewBox="${b[0] - m} ${b[1] - m} ${b[2] - b[0] + 2 * m} ${b[3] - b[1] + 2 * m}" role="img" aria-label="The plan of this floor">` +
@@ -158,8 +158,9 @@ class VacMapEditor extends HTMLElement {
   _change(e) {
     const d = e.target.dataset, v = e.target.value, f = this.floor, set = (o, k) => { if (v === "" || (k === "kind" && v === "room")) delete o[k]; else o[k] = v; };
     if (d.f === "map") { const was = f.map; set(f, "map"); if (f.map && f.map !== was) { for (const k of ["rooms", "open", "doors", "tvs", "dock", "size", "vacuum"]) delete f[k]; this._pick = null; return this._read(false); } return this._save(); }
+    if (d.f === "rotate") { if (+v || this._c.rotate) f.rotate = +v; else delete f.rotate; return this._save(); }
     if (d.f) { set(f, d.f); return this._save(); }
-    if (d.c === "rotate") { this._c.rotate = +v; if (!+v) delete this._c.rotate; } else if (d.c === "north") { if (v === "") delete this._c.north; else this._c.north = +v; }
+    if (d.c === "north") { if (v === "") delete this._c.north; else this._c.north = +v; }
     else if (d.c === "ground") { if (v === "off") this._c.ground = false; else delete this._c.ground; } else if (d.c) set(this._c, d.c);
     else if (d.i) {
       const it = (this._mode === "rooms" ? f.rooms : this._mode === "doors" ? f.doors : f.tvs)[this._pick];
@@ -195,7 +196,7 @@ class VacMapEditor extends HTMLElement {
   }
 
   _touch(svg) {
-    const back = turner(360 - (this._c.rotate || 0)), at = (e) => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; }, sel = svg.querySelector(".sel");
+    const back = turner(360 - (this.floor.rotate ?? this._c.rotate ?? 0)), at = (e) => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; }, sel = svg.querySelector(".sel");
     let from = null;
     const box = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
     svg.addEventListener("pointerdown", (e) => { from = at(e); if (["draw", "erase"].includes(this._mode)) { svg.setPointerCapture(e.pointerId); e.preventDefault(); } });

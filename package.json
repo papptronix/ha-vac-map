@@ -1,6 +1,6 @@
 {
   "name": "ha-vac-map",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A live 3D plan of your home for Home Assistant, made from your robot vacuum's map.",
   "license": "MIT",
   "private": true,

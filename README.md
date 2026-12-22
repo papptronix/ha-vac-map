@@ -52,7 +52,7 @@ the openings. Then finish it on the drawing:
 3. **Doors.** Tap a wall to put in a door, then pick its sensor and lock. A door wider than 190 cm becomes a garage door.
 4. **TVs.** Tap the wall a TV hangs on.
 5. **Draw** a room the vacuum never sees, like stairs or a closet. **Erase** what isn't yours: vacuums also map what they see through windows and glass doors.
-6. **Direction and weather.** Say which way the plan faces and the sun will be right.
+6. **Direction and weather.** Turn each floor so they face the same way, say which way that is, and the sun will be right.
 
 Add a floor for each map. On a phone you swipe between floors. On a wide screen they stand side by side.
 
@@ -73,10 +73,10 @@ The setup screen writes all of this for you.
 | Option | What it does |
 |---|---|
 | `north` | The compass direction the top of the plan faces, in degrees. Without it the sun has no direction. |
-| `rotate` | Turns the plan: `0`, `90`, `180` or `270`. |
 | `weather` | A `weather` entity. |
 | `ground` | `false` leaves out the lawn. |
 | `floors[].surface` | `wood`, `carpet`, `tile`, `stone` or `concrete`. A room can have its own `surface`. |
+| `floors[].rotate` | Turns this floor: `0`, `90`, `180` or `270`. Each vacuum has its own idea of up, so floors may need different turns. |
 | `floors[].boards` | `x` runs the wood boards side to side. |
 | `floors[].rooms[].kind` | `garage`, `stairs`, or `open` for an area open to the floor below. |
 | `floors[].rooms[].lights`, `temperature`, `humidity`, `motion`, `media` | Your own entities instead of the area's. |

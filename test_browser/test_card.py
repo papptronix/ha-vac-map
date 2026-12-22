@@ -205,7 +205,7 @@ def test_setup_doors_openings_tvs_draw_and_erase(page):
 
 def test_setup_works_on_a_turned_plan(page):
     pg = page("edit")
-    pg.get_by_text("Direction and weather").click()
-    pg.get_by_label("Turn the plan").select_option("90")
+    pg.get_by_label("Turn this floor").select_option("90")
     pg.mouse.click(*on_plan(pg, -350, 300))  # the living room, a quarter-turn on
     assert pg.get_by_label("Name").nth(1).input_value() == "Living room"
+    assert pg.evaluate("[demo.config.floors[0].rotate, demo.config.floors[1].rotate]") == [90, None], "each floor turns on its own"

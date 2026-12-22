@@ -112,7 +112,7 @@ export class VacMapCard extends HTMLElement {
     this._deps = new Set(); this._wxKey = ""; this._wxObjs = []; this._wxTick = null; this._mvPulse = null; this._sky = null; this._detail = undefined;
     let right = null;
     floors.forEach((raw, fi) => {
-      const f = turnFloor(raw, this._config.rotate ?? raw.rotate), g = new THREE.Group(), geo = wallsOf(f);
+      const f = turnFloor(raw, raw.rotate ?? this._config.rotate), g = new THREE.Group(), geo = wallsOf(f);
       scene.add(g);
       const box = boxOf(geo.shell.flatMap((s) => s[0])), dx = fi && right !== null ? right + 260 - box[0] : 0;
       right = dx + box[2]; g.position.x = dx;
@@ -459,7 +459,7 @@ export class VacMapCard extends HTMLElement {
       // the picture is cut to the map, which can grow: the dock shows by how much everything moved
       let [dx, dy] = [0, 0];
       if (raw.size && (raw.size[0] !== img.width || raw.size[1] !== img.height)) { if (!raw.dock || !m.dock) return; dx = raw.dock[0] - m.dock[0]; dy = raw.dock[1] - m.dock[1]; }
-      const [x, y] = turner(this._config.rotate ?? raw.rotate)([m.robot[0] + dx, m.robot[1] + dy]), to = new THREE.Vector3(x, 0, y);
+      const [x, y] = turner(raw.rotate ?? this._config.rotate)([m.robot[0] + dx, m.robot[1] + dy]), to = new THREE.Vector3(x, 0, y);
       if (!b.to) b.g.position.copy(to);
       b.to = to; b.g.visible = true; b.b.classList.remove("hide");
       b.tick ||= { tick: () => { b.g.position.lerp(b.to, 0.12); if (b.g.position.distanceTo(b.to) < 0.5) { b.g.position.copy(b.to); this._anim.delete(b.tick); } this._r.shadowMap.needsUpdate = true; } };
