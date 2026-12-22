@@ -23,34 +23,41 @@ const table = (() => {
   const m = new Map(), first = new Map();
   PALETTE.forEach((c, i) => { const k = key(...c); if (!first.has(k)) { first.set(k, i + 1); m.set(k, i + 1); } });
   for (const c of WALLS) m.set(key(...c), -1);
+  for (const c of [[19, 87, 148], [223, 223, 223]]) m.set(key(...c), 0); // outside, and floor that belongs to no room
   return (r, g, b) => {
     const k = key(r, g, b);
     let v = m.get(k);
     if (v !== undefined) return v;
     v = -2;
-    for (const [n, i] of first) { // a see-through zone over a room is still that room
-      const c = [n >> 16, (n >> 8) & 255, n & 255];
-      if (OVERLAYS.some(([zr, zg, zb, a]) => Math.abs(c[0] + (zr - c[0]) * a - r) < 3 && Math.abs(c[1] + (zg - c[1]) * a - g) < 3 && Math.abs(c[2] + (zb - c[2]) * a - b) < 3)) { v = i; break; }
-    }
+    const over = (c) => OVERLAYS.some(([zr, zg, zb, a]) => Math.abs(c[0] + (zr - c[0]) * a - r) < 3 && Math.abs(c[1] + (zg - c[1]) * a - g) < 3 && Math.abs(c[2] + (zb - c[2]) * a - b) < 3);
+    for (const [n, i] of first) if (over([n >> 16, (n >> 8) & 255, n & 255])) { v = i; break; } // a see-through zone over a room is still that room
+    if (v === -2 && WALLS.some(over)) v = -1;
     m.set(k, v);
     return v;
   };
 })();
 
-const centre = (img, test) => {
-  const { data, width, height } = img;
-  let n = 0, sx = 0, sy = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
-  for (let y = 0, o = 0; y < height; y++) for (let x = 0; x < width; x++, o += 4) if (test(data[o], data[o + 1], data[o + 2], data[o + 3])) {
-    n++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-  }
-  return n < 20 ? null : { n, x: (sx / n) * CM, y: (sy / n) * CM, size: Math.max(x1 - x0, y1 - y0) };
-};
+// The dock is drawn see-through: over a room the picture holds the two colours mixed, over nothing its own (which a
+// browser hands back a little off).
+const DOCK = [102, 254, 218], UNDER_DOCK = new Set([...PALETTE, ...WALLS].flatMap((c) => {
+  const m = c.map((v, k) => v + ((DOCK[k] - v) * 127) / 255);
+  return [0, 1, 2, 3, 4, 5, 6, 7].map((q) => key(...m.map((v, k) => ((q >> k) & 1 ? Math.ceil(v) : Math.floor(v)))));
+}));
+const isDock = (r, g, b, a) => (a === 255 ? UNDER_DOCK.has(key(r, g, b)) : a > 100 && a < 150 && Math.abs(r - DOCK[0]) < 4 && Math.abs(g - DOCK[1]) < 4 && Math.abs(b - DOCK[2]) < 4);
 
 // Where the dock and the robot are drawn on a map: { dock: [x, y], robot: [x, y] } in cm, or null.
-export function readMarkers(img) {
-  const dock = centre(img, (r, g, b, a) => r === 102 && g === 254 && b === 218 && a > 100 && a < 150);
-  const robot = centre(img, (r, g, b, a) => r === 0 && g === 0 && b === 0 && a === 255);
-  return { dock: dock && dock.size < 80 ? [dock.x, dock.y] : null, robot: robot && robot.size < 90 ? [robot.x, robot.y] : null };
+export function readMarkers({ data, width, height }) {
+  const px = new Uint32Array(data.buffer, data.byteOffset, width * height), known = new Map(), found = [null, null].map(() => ({ n: 0, x: 0, y: 0, x0: 1e9, y0: 1e9, x1: -1, y1: -1 }));
+  for (let y = 0, i = 0, last = -1, f = null; y < height; y++) for (let x = 0; x < width; x++, i++) {
+    if (px[i] !== last) { // long runs of one colour: look a colour up once
+      last = px[i];
+      if (!known.has(last)) { const o = i * 4, c = [data[o], data[o + 1], data[o + 2], data[o + 3]]; known.set(last, isDock(...c) ? found[0] : c[3] === 255 && !(c[0] | c[1] | c[2]) ? found[1] : null); }
+      f = known.get(last);
+    }
+    if (f) { f.n++; f.x += x; f.y += y; if (x < f.x0) f.x0 = x; if (x > f.x1) f.x1 = x; if (y < f.y0) f.y0 = y; if (y > f.y1) f.y1 = y; }
+  }
+  const at = (f, most) => (f.n >= 20 && Math.max(f.x1 - f.x0, f.y1 - f.y0) < most ? [(f.x / f.n) * CM, (f.y / f.n) * CM] : null);
+  return { dock: at(found[0], 80), robot: at(found[1], 90) };
 }
 
 // ---- grid helpers: masks are Uint8Array(w * h) ----
@@ -121,6 +128,10 @@ const lines = (weight, tol, least) => {
   return kept.sort((a, b) => a - b);
 };
 
+// How much of the borders lies on those lines, and steps of 20 cm for a home at an angle to the picture, which has no lines.
+const onLines = (weight, kept) => weight.reduce((a, b, i) => a + (kept.some((k) => Math.abs(k - i) < 2) ? b : 0), 0);
+const steps = (weight) => { const used = [...weight.keys()].filter((i) => weight[i]), out = []; for (let i = used[0]; i < used.at(-1); i += 4) out.push(i); return [...out, used.at(-1)]; };
+
 /**
  * Read a map picture (an ImageData).
  * Returns { rooms: [{ ids, points }], open: [[x0, y0, x1, y1]], dock, size: [width, height] }, all in cm on the picture.
@@ -128,12 +139,18 @@ const lines = (weight, tol, least) => {
  */
 export function readMap(img, { wobble = 20, smallest = 1 } = {}) {
   const w = Math.floor(img.width / PX), h = Math.floor(img.height / PX), N = w * h, { data } = img;
-  const cls = new Int16Array(N), votes = new Map();
+  const cls = new Int16Array(N), votes = new Map(), px = new Uint32Array(data.buffer, data.byteOffset, img.width * img.height), W = img.width;
+  const mean = (o) => (data[o + 3] < 200 ? (data[o + 3] < 20 ? 0 : -2) : table(data[o], data[o + 1], data[o + 2]));
+  let last = -1, lastIs = 0;
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const o0 = j * PX * W + i * PX, c0 = px[o0];
+    let plain = true;
+    for (let y = 0; y < PX && plain; y++) for (let x = 0; x < PX; x++) if (px[o0 + y * W + x] !== c0) { plain = false; break; }
+    if (plain) { if (c0 !== last) { last = c0; lastIs = mean(o0 * 4); } cls[j * w + i] = lastIs; continue; } // most cells are one colour
     votes.clear();
     for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) {
       const o = ((j * PX + y) * img.width + i * PX + x) * 4;
-      const v = data[o + 3] < 200 ? (data[o + 3] < 20 ? 0 : -2) : table(data[o], data[o + 1], data[o + 2]);
+      const v = mean(o);
       votes.set(v, (votes.get(v) || 0) + (v === -2 ? 0.2 : 1)); // what is under the path counts more than the path
     }
     cls[j * w + i] = [...votes].sort((a, b) => b[1] - a[1])[0][0];
@@ -144,14 +161,20 @@ export function readMap(img, { wobble = 20, smallest = 1 } = {}) {
   const raw = Int16Array.from(cls, (v) => (v > 0 ? v : 0));
   spread(raw, w, h, (n) => cls[n] === -2);
   const lab = new Int16Array(N), found = [], cells = (m2) => (m2 * 1e4) / (CELL * CELL);
-  for (const colour of new Set(raw)) {
-    if (colour <= 0) continue;
-    let m = close(open(Uint8Array.from(raw, (v) => (v === colour ? 1 : 0)), w, h, 1), w, h, 4);
-    for (const hole of pieces((n) => !m[n], w, h)) if (!hole.some((n) => n < w || n >= N - w || n % w === 0 || n % w === w - 1)) for (const n of hole) if (raw[n] === 0 || raw[n] === colour) m[n] = 1;
-    m = prune(m, w, h);
-    for (const p of pieces((n) => m[n] && (raw[n] === colour || raw[n] === 0), w, h)) if (p.length >= cells(smallest)) {
+  const spans = new Map(); // each colour's box
+  for (let j = 0, n = 0; j < h; j++) for (let i = 0; i < w; i++, n++) if (raw[n] > 0) {
+    const b = spans.get(raw[n]); if (!b) spans.set(raw[n], [i, j, i, j]); else { if (i < b[0]) b[0] = i; if (i > b[2]) b[2] = i; b[3] = j; }
+  }
+  for (const [colour, b] of spans) { // worked out on its own piece of the picture, with some room round it
+    const x0 = b[0] - 14, y0 = b[1] - 14, cw = b[2] - x0 + 15, ch = b[3] - y0 + 15, at = (n) => { const x = (n % cw) + x0, y = Math.floor(n / cw) + y0; return x < 0 || y < 0 || x >= w || y >= h ? -1 : y * w + x; };
+    const mine = new Int16Array(cw * ch); for (let n = 0; n < mine.length; n++) { const q = at(n); mine[n] = q < 0 ? -9 : raw[q]; }
+    const free = (n) => mine[n] === colour || mine[n] === 0;
+    let m = close(open(Uint8Array.from(mine, (v) => (v === colour ? 1 : 0)), cw, ch, 1), cw, ch, 4);
+    for (const hole of pieces((n) => !m[n], cw, ch)) if (!hole.some((n) => n < cw || n >= cw * (ch - 1) || n % cw === 0 || n % cw === cw - 1)) for (const n of hole) if (free(n)) m[n] = 1;
+    m = prune(m, cw, ch);
+    for (const p of pieces((n) => m[n] && free(n), cw, ch)) if (p.length >= cells(smallest)) {
       found.push({ colour });
-      for (const n of p) if (!lab[n]) lab[n] = found.length;
+      for (const n of p) if (!lab[at(n)]) lab[at(n)] = found.length;
     }
   }
   if (!found.length) return { rooms: [], open: [], dock: null, size: [img.width, img.height] };
@@ -164,7 +187,10 @@ export function readMap(img, { wobble = 20, smallest = 1 } = {}) {
   const vx = new Float64Array(w + 1), vy = new Float64Array(h + 1), L = (i, j) => (i < 0 || j < 0 || i >= w || j >= h ? 0 : lab[j * w + i]);
   for (let j = 0; j < h; j++) for (let i = 0; i <= w; i++) if (L(i - 1, j) !== L(i, j)) vx[i]++;
   for (let j = 0; j <= h; j++) for (let i = 0; i < w; i++) if (L(i, j - 1) !== L(i, j)) vy[j]++;
-  const xs = lines(vx, wobble / CELL, 30 / CELL), ys = lines(vy, wobble / CELL, 30 / CELL), gw = xs.length - 1, gh = ys.length - 1;
+  let xs = lines(vx, wobble / CELL, 30 / CELL), ys = lines(vy, wobble / CELL, 30 / CELL);
+  const sum = (v) => v.reduce((a, b) => a + b, 0);
+  if (onLines(vx, xs) + onLines(vy, ys) < 0.5 * (sum(vx) + sum(vy))) { xs = steps(vx); ys = steps(vy); }
+  const gw = xs.length - 1, gh = ys.length - 1;
   const cell = new Int16Array(gw * gh);
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
     const count = new Map();
@@ -177,15 +203,17 @@ export function readMap(img, { wobble = 20, smallest = 1 } = {}) {
     for (let j = 0; j < gh; j++) for (let i = 1; i < gw - 1;) { let e = i; while (e < gw - 1 && cell[j * gw + e] === cell[j * gw + i]) e++; const a = cell[j * gw + i - 1]; if (a === cell[j * gw + e] && xs[e] - xs[i] < thin) for (let q = i; q < e; q++) cell[j * gw + q] = a; i = Math.max(e, i + 1); }
     for (let i = 0; i < gw; i++) for (let j = 1; j < gh - 1;) { let e = j; while (e < gh - 1 && cell[e * gw + i] === cell[j * gw + i]) e++; const a = cell[(j - 1) * gw + i]; if (a === cell[e * gw + i] && ys[e] - ys[j] < thin) for (let q = j; q < e; q++) cell[q * gw + i] = a; j = Math.max(e, j + 1); }
   }
-  const rooms = [], num = new Map(), size = (n) => (xs[(n % gw) + 1] - xs[n % gw]) * (ys[Math.floor(n / gw) + 1] - ys[Math.floor(n / gw)]);
+  const rooms = [], size = (n) => (xs[(n % gw) + 1] - xs[n % gw]) * (ys[Math.floor(n / gw) + 1] - ys[Math.floor(n / gw)]);
   found.forEach((f, k) => {
     const ps = pieces((n) => cell[n] === k + 1, gw, gh).map((p) => ({ p, a: p.reduce((s, n) => s + size(n), 0) })).sort((a, b) => b.a - a.a);
     for (const { p } of ps.slice(1)) for (const n of p) cell[n] = 0;
     if (!ps.length || ps[0].a < cells(smallest)) { for (const { p } of ps) for (const n of p) cell[n] = 0; return; }
     const keep = new Set(ps[0].p), poly = trace((i, j) => keep.has(j * gw + i), xs, ys).sort((a, b) => b[0].length - a[0].length)[0];
-    num.set(k + 1, rooms.length);
     rooms.push({ ids: PALETTE.map((c, i) => i).filter((i) => key(...PALETTE[i]) === key(...PALETTE[f.colour - 1])), points: poly[0].map(([x, y]) => [x * CELL, y * CELL]), area: ps[0].a * CELL * CELL / 1e4 });
   });
+
+  // a room inside another comes after it: the later one wins where two overlap
+  rooms.sort((a, b) => b.area - a.area);
 
   // openings: along a line two rooms share, the stretches with no wall drawn near it
   const openings = [], near = Math.round(20 / CELL);
@@ -199,7 +227,7 @@ export function readMap(img, { wobble = 20, smallest = 1 } = {}) {
   const stretch = (len, isWall, put) => {
     const v = Array.from({ length: len }, (_, k) => (isWall(k) ? 1 : 0));
     const flip = (val, shorter, ends) => { for (let a = 0; a < len;) { let b = a; while (b < len && v[b] === v[a]) b++; if (v[a] === val && b - a < shorter && (ends || (a > 0 && b < len))) v.fill(1 - val, a, b); a = b; } };
-    flip(1, 40 / CELL, false); flip(0, 50 / CELL, true); // a cupboard is not a wall; a gap under 50 cm is not an opening
+    flip(0, 20 / CELL, false); flip(1, 40 / CELL, false); flip(0, 50 / CELL, true); // a cupboard is not a wall; a gap under 50 cm is not an opening
     for (let a = 0; a < len;) { let b = a; while (b < len && v[b] === v[a]) b++; if (!v[a]) put(a, b); a = b; }
   };
   const isWall = (x, y) => x >= 0 && y >= 0 && x < w && y < h && wall[y * w + x];

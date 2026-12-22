@@ -47,7 +47,13 @@ export function drawMap(floor, { robot = null, path = true, zone = true, seed = 
   }
   if (path) for (const [, , x, y, rw, rh] of floor.rooms) for (let yy = y + 30; yy < y + rh - 20; yy += 60) for (let q = px(x + 25); q < px(x + rw - 25); q++) for (const t of [0, 1]) { const o = ((Math.round(px(yy)) + t) * W + Math.round(q)) * 4; if (data[o + 3]) dot(q, px(yy) + t, [147, 194, 238]); }
   const disc = (cx, cy, r0, r1, c) => { for (let y = -r1; y <= r1; y++) for (let x = -r1; x <= r1; x++) { const d = Math.hypot(x, y); if (d >= r0 && d <= r1) dot(px(cx) + x, px(cy) + y, c); } };
-  if (floor.dock) disc(...floor.dock, 0, 12, [102, 254, 218, 127]);
+  if (floor.dock) { // half see-through, as the real one: over a room the two colours are mixed
+    const [cx, cy] = floor.dock.map(px);
+    for (let y = -12; y <= 12; y++) for (let x = -12; x <= 12; x++) if (Math.hypot(x, y) <= 12) {
+      const o = (Math.round(cy + y) * W + Math.round(cx + x)) * 4;
+      if (data[o + 3] < 255) data.set([102, 254, 218, 127], o); else for (const [k, c] of [[0, 102], [1, 254], [2, 218]]) data[o + k] = Math.round(data[o + k] + ((c - data[o + k]) * 127) / 255);
+    }
+  }
   if (robot) { disc(...robot, 0, 22, [255, 255, 255]); disc(...robot, 22, 24, [0, 0, 0]); }
   return { data, width: W, height: H };
 }

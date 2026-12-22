@@ -5,6 +5,7 @@ import { readMap, readMarkers } from "./mapread.js";
 import { loadPixels, mapUrl } from "./mapimage.js";
 import { doorState, entitiesOf, isTvOn, lightOf, tempColour, tempOf, VACUUM_OUT } from "./house.js";
 import { H, ICON, VIOLET, esc, flat, haloTexture, moreInfo, prism, svgIcon } from "./util.js";
+import { readConfig } from "./config.js";
 import { CSS } from "./styles.js";
 import { light } from "./light.js";
 import { surfaces } from "./surface.js";
@@ -27,12 +28,10 @@ export class VacMapCard extends HTMLElement {
   }
 
   setConfig(config) {
-    if (config.floors != null && !Array.isArray(config.floors)) throw new Error("floors must be a list");
-    for (const f of config.floors || []) for (const r of f.rooms || []) if (!Array.isArray(r.points) || r.points.length < 4) throw new Error(`The room "${r.name || "?"}" has no shape (points)`);
-    this._config = config;
+    this._config = config = readConfig(config);
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     const saved = +(localStorage.getItem(FLOOR_KEY) || 0) || 0;
-    this._floor = Math.max(0, Math.min(this._floor ?? saved, (config.floors?.length || 1) - 1));
+    this._floor = Math.max(0, Math.min(this._floor ?? saved, (config.floors.length || 1) - 1));
     if (this._hass) this._start();
   }
 
@@ -40,30 +39,35 @@ export class VacMapCard extends HTMLElement {
     const old = this._hass, dark = !!hass.themes?.darkMode;
     this._hass = hass;
     if (!old || (this._built && dark !== this._dark)) return this._start();
-    if (!this._built) { if (this._waiting?.some((e) => hass.states[e] !== old.states[e])) this._start(); return; }
-    if (hass.entities !== old.entities || [...this._deps].some((e) => hass.states[e] !== old.states[e])) this._update();
+    if (this._waiting?.some((e) => hass.states[e] !== old.states[e])) this._start(false); // a map picture that was missing
+    if (!this._built) return;
+    if (hass.entities !== old.entities || hass.devices !== old.devices || [...this._deps].some((e) => hass.states[e] !== old.states[e])) this._update();
   }
 
-  connectedCallback() { if (this._built) { this._frame(); this._update(); } else if (this._hass && this._config) this._start(); this._clock ||= setInterval(() => this._built && this._update(), 60000); }
-  disconnectedCallback() { clearInterval(this._clock); this._clock = null; clearTimeout(this._timer); }
+  connectedCallback() { clearTimeout(this._gone); if (this._built) { this._frame(); this._update(); } else if (this._hass && this._config) this._start(); this._clock ||= setInterval(() => this._built && this._update(), 60000); }
+  disconnectedCallback() { clearInterval(this._clock); this._clock = null; clearTimeout(this._timer); clearTimeout(this._gone); this._gone = setTimeout(() => { if (!this.isConnected) this._drop(); }, 3000); } // taken away for good: give the graphics memory back
   getCardSize() { return 9; }
   getGridOptions() { return { columns: 12, rows: "auto", min_columns: 6 }; }
 
   _st(e) { if (!e) return undefined; this._deps?.add(e); return this._hass.states[e]; }
 
   // A floor with a map but no rooms yet is read here and now, so the card shows a house as soon as it is added.
-  async _start() {
+  async _start(force = true) {
     const run = (this._run = (this._run || 0) + 1), floors = [];
-    this._waiting = null;
-    for (const f of this._config.floors || []) {
-      if (f.rooms?.length || !f.map) { floors.push(f); continue; }
-      const url = mapUrl(this._hass, f.map);
-      if (!url) { this._waiting = [f.map]; floors.push(f); continue; }
+    const waiting = [];
+    for (const [level, f] of this._config.floors.entries()) {
+      if (f.rooms || !f.map) { floors.push({ ...f, level }); continue; }
       this._auto ||= {};
-      try { floors.push({ ...f, ...(this._auto[f.map] ||= readMap(await loadPixels(url))) }); } catch (e) { this._waiting = [f.map]; floors.push(f); }
+      const url = mapUrl(this._hass, f.map);
+      let got = this._auto[f.map];
+      if (!got && url) try { got = readMap(await loadPixels(url)); } catch (_) { /* it may load next time */ }
       if (run !== this._run) return;
+      if (got?.rooms.length) this._auto[f.map] = got; else waiting.push(f.map);
+      floors.push({ ...f, ...got, level });
     }
+    this._waiting = waiting.length ? waiting : null;
     const usable = floors.filter((f) => f.rooms?.length);
+    if (!force && this._built && usable.length === this._floors.length) return; // still missing: leave what is there
     if (!usable.length) {
       this._drop();
       const none = !(this._config.floors || []).length;
@@ -74,6 +78,7 @@ export class VacMapCard extends HTMLElement {
   }
 
   _drop() {
+    this._close();
     this._ro?.disconnect(); this._io?.disconnect(); clearTimeout(this._timer);
     if (this._raf) cancelAnimationFrame(this._raf);
     this._raf = 0;
@@ -103,6 +108,8 @@ export class VacMapCard extends HTMLElement {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
     this._stage.prepend(r.domElement);
     this._r = r;
+    r.domElement.setAttribute("aria-hidden", "true"); // the rooms are buttons on top of it
+    r.domElement.addEventListener("webglcontextrestored", () => { if (this._r === r) { r.shadowMap.needsUpdate = true; this._frame(); } });
     const scene = (this._scene = new THREE.Scene()), hemi = new THREE.HemisphereLight(0xffffff, P.hemi, P.hemiI), sun = (this._sun = new THREE.DirectionalLight(0xffffff, P.sunI));
     sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.radius = 4;
     scene.add(hemi, sun, sun.target);
@@ -118,7 +125,7 @@ export class VacMapCard extends HTMLElement {
       right = dx + box[2]; g.position.x = dx;
       const b = document.createElement("button"); b.textContent = f.name || `Floor ${fi + 1}`; b.setAttribute("role", "tab"); b.addEventListener("click", () => this._show(fi)); $(".seg").appendChild(b);
       const cap = document.createElement("div"); cap.className = "cap"; cap.textContent = f.name || ""; this._lab.appendChild(cap);
-      const fl = { f, raw, fi, g, box, dx, button: b, cap, walls: geo.walls, rails: geo.rails, outline: geo.shell.map((s) => s[0]), doors: [], below: fi ? this._floors[fi - 1] : null };
+      const fl = { f, raw, fi, level: raw.level, g, box, dx, button: b, cap, walls: geo.walls, rails: geo.rails, outline: geo.shell.map((s) => s[0]), doors: [], below: fi ? this._floors[fi - 1] : null };
       this._floors.push(fl);
       this._buildFloor(fl);
     });
@@ -162,16 +169,18 @@ export class VacMapCard extends HTMLElement {
     const caps = new THREE.MeshStandardMaterial({ color: this._pal.cap, roughness: 0.8 });
     for (const w of fl.walls) this._add(fl, prism(w, low, H.ext), [caps, this._M("side")], { cast: true });
     for (const r of f.rooms) {
-      const room = { r, fi: fl.fi, fl, label: labelAt(r.points), glow: null, moving: false }, open = r.kind === "open", y = open ? -H.drop : 0;
+      const inner = f.rooms.filter((o, i) => i > f.rooms.indexOf(r) && o.points.every(([x, y]) => inPoly(x, y, r.points))).map((o) => o.points); // rooms inside this one
+      const room = { r, fi: fl.fi, fl, label: labelAt(r.points, inner), glow: null, moving: false }, open = r.kind === "open", y = open ? -H.drop : 0;
       if (r.kind === "stairs") this._steps(fl, room);
-      else this._add(fl, prism([r.points], y - H.slab, y), [this._surfaceOf(fl, r), this._M("slab")], { pick: { room } });
+      else this._add(fl, prism([r.points, ...inner], y - H.slab, y), [this._surfaceOf(fl, r), this._M("slab")], { pick: { room } });
       room.ripple = [0, 1].map(() => {
         const m = new THREE.Mesh(flat(new THREE.RingGeometry(0.86, 1, 48)), new THREE.MeshBasicMaterial({ color: VIOLET, transparent: true, opacity: 0, depthWrite: false }));
         m.position.set(room.label.x, y + 2, room.label.y); m.visible = false; m.renderOrder = 4; fl.g.add(m); return m;
       });
-      const lbl = document.createElement("div"); lbl.className = "lbl"; lbl.innerHTML = `<div class="nm"></div><div class="row"></div>`;
+      const lbl = document.createElement("div"); lbl.className = "lbl"; lbl.innerHTML = `<button class="nm"></button><div class="row"></div>`;
       this._lab.appendChild(lbl);
       Object.assign(room, { lbl, nm: lbl.firstChild, row: lbl.lastChild, anchor: new THREE.Vector3(room.label.x, (r.kind === "stairs" ? this._stepAt(fl, r, room.label.x, room.label.y) : y) + 4, room.label.y) });
+      room.nm.addEventListener("click", () => { this._open(room); this._sheet.querySelector("button")?.focus(); });
       this._rooms.push(room);
     }
     for (const s of fl.rails) this._rail(fl, s);
@@ -187,11 +196,11 @@ export class VacMapCard extends HTMLElement {
   }
   _stepAt(fl, r, x, y) {
     const c = this._climb(r), t = Math.max(0, Math.min(1, c.along ? (x - c.x0) / c.L : (y - c.y0) / c.L)), k = c.sign > 0 ? t : 1 - t;
-    return fl.fi === 0 ? k * H.steps : (k - 1) * H.steps;
+    return fl.level === 0 ? k * H.steps : (k - 1) * H.steps;
   }
   _steps(fl, room) {
     const { r } = room, c = this._climb(r), n = Math.max(2, Math.round(c.L / 28)), top = this._surface(r.surface || "carpet"), side = this._M("side");
-    const bottom = fl.fi === 0 ? -H.slab : -H.steps - H.slab;
+    const bottom = fl.level === 0 ? -H.slab : -H.steps - H.slab;
     for (let i = 0; i < n; i++) {
       const mid = (c.along ? c.x0 : c.y0) + (c.L * (i + 0.5)) / n, y = this._stepAt(fl, r, mid, mid), e = [c.sign < 0 ? top : side, c.sign > 0 ? top : side]; // box faces: +x -x +y -y +z -z
       const m = this._add(fl, new THREE.BoxGeometry(c.along ? c.L / n - 1 : c.x1 - c.x0, y - bottom, c.along ? c.y1 - c.y0 : c.L / n - 1), c.along ? [...e, top, side, side, side] : [side, side, top, side, ...e], { cast: true, pick: { room } });
@@ -218,7 +227,7 @@ export class VacMapCard extends HTMLElement {
     const n = a && !b ? [-nx, -ny] : [nx, ny], wide = d.wide ?? w > 190, ang = Math.atan2(by - ay, bx - ax), sensed = d.contact || d.lock;
     const door = { d: { ...d, a: [ax, ay], b: [bx, by], n, wide }, fl, outer, blocks: outer, target: d.lock || d.contact };
     fl.doors.push(door); this._doors.push(door);
-    if (!outer && !d.contact) { door.blocks = false; return; } // a doorway without a sensor: an opening
+    if (!outer && !sensed) { door.blocks = false; return; } // a doorway without a sensor: an opening
     const pick = sensed ? { door } : null, strip = (door.strip = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, emissive: 0x9aa0a6, emissiveIntensity: 0.9 }));
     const th = this._add(fl, new THREE.BoxGeometry(w, 3, 34), strip, { pick }); th.position.set(mx, 1.5, my); th.rotation.y = -ang;
     if (!this._doorFade) {
@@ -338,9 +347,11 @@ export class VacMapCard extends HTMLElement {
       const b = this._base, per = (2 * (b.d / v.zoom) * Math.tan((this._camera.fov * Math.PI) / 360)) / this._stage.clientHeight, az = b.az + v.az, x = dx * per, y = (dy * per) / Math.sin(b.tilt);
       v.pan.copy(from).add(new THREE.Vector3(-Math.cos(az) * x - Math.sin(az) * y, 0, Math.sin(az) * x - Math.cos(az) * y)); clampPan(v);
     };
-    let one = null, two = null;
+    let one = null, two = null, tap = null;
+    // acted on at the click, which comes last: at pointerup, that click would land on the sheet that has just opened
+    cv.addEventListener("click", () => { const t = tap; tap = null; if (t) this._act(...t); });
     cv.addEventListener("pointerdown", (e) => {
-      pts.set(e.pointerId, pos(e));
+      pts.set(e.pointerId, pos(e)); tap = null;
       const v = this._view;
       if (pts.size === 1) { const [x, y] = pos(e); one = { x, y, t: Date.now(), az: v.az, pan: v.pan.clone(), mouse: e.pointerType === "mouse", turn: e.button === 2 || e.shiftKey }; if (one.mouse) cv.setPointerCapture(e.pointerId); }
       else if (pts.size === 2) { one = null; const p = pair(); two = { ...p, az: v.az, zoom: v.zoom, pan: v.pan.clone(), last: p.ang, turned: 0 }; }
@@ -364,7 +375,7 @@ export class VacMapCard extends HTMLElement {
       if (!pts.delete(e.pointerId)) return;
       if (one && !cancelled) {
         const [x, y] = pos(e), dx = x - one.x, dy = y - one.y;
-        if (!one.moved) { if (e.button !== 2) this._act(one.x, one.y); }
+        if (!one.moved) { if (e.button !== 2) tap = [one.x, one.y]; }
         else if (!one.mouse && !this._wide && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - one.t < 900) this._show(this._floor + (dx < 0 ? 1 : -1));
       }
       one = null; if (pts.size < 2) two = null;
@@ -382,7 +393,7 @@ export class VacMapCard extends HTMLElement {
     if (hit) return hit.object.userData.pick;
     const at = new THREE.Vector3(); // the top of a wall: the room under that spot
     if (!this._ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), at)) return null;
-    const room = this._rooms.find((r) => this._shown(r.fi) && inPoly(at.x - r.fl.dx, at.z, r.r.points));
+    const room = this._rooms.findLast((r) => this._shown(r.fi) && inPoly(at.x - r.fl.dx, at.z, r.r.points));
     return room ? { room } : null;
   }
   _act(x, y) {
@@ -397,35 +408,37 @@ export class VacMapCard extends HTMLElement {
   _update() {
     if (!this._built) return;
     this._deps = new Set();
-    const st = (e) => this._st(e), alerts = [];
+    const st = (e) => this._st(e), alerts = [], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let lit = 0, locks = 0, sensed = 0, shadows = false;
     for (const room of this._rooms) {
       const x = (room.x = entitiesOf(this._hass, room.r)), l = lightOf(st, x.lights, this._dark);
       room.glow = l.glow && room.r.kind === "open" ? { ...l.glow, a: l.glow.a * 0.7 } : l.glow; room.lit = l;
       if (room.r.kind !== "open") lit += l.on;
       room.moving = room.r.kind !== "open" && x.motion.some((e) => st(e)?.state === "on");
-      for (const m of room.ripple) m.visible = room.moving;
-      if (room.moving) this._anim.add((room.wave ||= { tick: (t) => room.ripple.forEach((m, i) => { const k = (t / 1600 + i / 2) % 1; m.scale.setScalar(20 + 140 * k); m.material.opacity = 0.3 * (1 - k); }) })); else this._anim.delete(room.wave);
+      const seen = room.moving && this._shown(room.fi) && !still;
+      for (const m of room.ripple) m.visible = seen;
+      if (seen) this._anim.add((room.wave ||= { tick: (t) => room.ripple.forEach((m, i) => { const k = (t / 1600 + i / 2) % 1; m.scale.setScalar(20 + 140 * k); m.material.opacity = 0.3 * (1 - k); }) })); else this._anim.delete(room.wave);
       this._label(room);
     }
     for (const door of this._doors) {
       const s = doorState(st, door.d), name = door.d.name || (door.d.wide ? "Garage door" : "Door");
-      const was = door.blocks; door.blocks = !s.open && (door.outer || !!door.d.contact);
+      const was = door.blocks; door.blocks = !s.open && (door.outer || s.sensed);
       if (!door.strip) continue;
       const col = s.open || s.unlocked ? 0xdb4437 : s.known ? 0x43a047 : 0x9aa0a6;
       door.strip.color.setHex(col); door.strip.emissive.setHex(col); door.pool.color.setHex(col); door.pool.opacity = s.sensed ? 0.7 : 0;
       if (door.top) door.top.rotation.x = s.open ? (door.into * Math.PI) / 2 : 0; else door.pivot.rotation.y = -door.ang + (s.open ? door.swing * 1.22 : 0);
       if (was !== door.blocks) shadows = true;
-      if (door.lk) { door.lk.classList.toggle("alert", s.unlocked); door.lk.classList.toggle("na", !s.known); door.lk.innerHTML = svgIcon(s.unlocked ? ICON.unlocked : ICON.lock, 15); }
+      if (door.lk) { door.lk.classList.toggle("alert", s.unlocked); door.lk.classList.toggle("na", !s.lockKnown); door.lk.innerHTML = svgIcon(s.unlocked ? ICON.unlocked : ICON.lock, 15); }
       if (door.d.lock) locks++;
-      if (s.sensed && s.known) sensed++;
+      if (s.sensed) sensed++;
+      if (s.sensed && !s.known) alerts.push([`${name} not responding`, door.d.lock && !s.lockKnown ? door.d.lock : door.d.contact, "warn"]);
       if ((s.open && door.outer) || s.unlocked) alerts.push([`${name} ${s.open && s.unlocked ? "open and unlocked" : s.open ? "open" : "unlocked"}`, door.target]);
     }
     for (const tv of this._tvs) { tv.on = isTvOn(st(tv.t.entity)); tv.glow.material.opacity = tv.on ? 0.85 : 0; }
     this._robots();
     this._lmUpdate(); this._mvUpdate(); this._skyUpdate(); this._wxUpdate();
-    const tag = (cls, icon, text, more) => `<span class="${cls}"${more ? ` data-more="${esc(more)}" style="cursor:pointer"` : ""}>${svgIcon(icon, 15)}${esc(text)}</span>`;
-    this._sum.innerHTML = alerts.map(([t, e]) => tag("bad", ICON.unlocked, t, e)).join("") + (!alerts.length && sensed ? tag("good", ICON.lock, locks ? "All locked" : "All closed") : "") + (lit ? tag("", ICON.bulb, `${lit} light${lit === 1 ? "" : "s"} on`) : "");
+    const tag = (cls, icon, text, more) => more ? `<button class="${cls}" data-more="${esc(more)}">${svgIcon(icon, 15)}${esc(text)}</button>` : `<span class="${cls}">${svgIcon(icon, 15)}${esc(text)}</span>`;
+    this._sum.innerHTML = alerts.map(([t, e, c]) => tag(c || "bad", c ? ICON.lock : ICON.unlocked, t, e)).join("") + (!alerts.length && sensed ? tag("good", ICON.lock, locks ? "All locked" : "All closed") : "") + (lit ? tag("", ICON.bulb, `${lit} light${lit === 1 ? "" : "s"} on`) : "");
     if (this._sheet) this._drawSheet();
     if (shadows) this._r.shadowMap.needsUpdate = true;
     this._render();
@@ -443,8 +456,10 @@ export class VacMapCard extends HTMLElement {
 
   // The robot: where the map's picture shows it while it is out (the picture is redrawn as it drives), else hidden.
   _robots() {
+    // one vacuum with a map for each floor: it is on the floor whose picture is the newest
+    const drawnAt = (b) => Date.parse(this._st(b.v.map)?.state) || 0, elsewhere = (b) => this._bots.some((o) => o !== b && o.v.vacuum === b.v.vacuum && drawnAt(o) > drawnAt(b));
     for (const b of this._bots) {
-      const v = this._st(b.v.vacuum), map = this._st(b.v.map), out = !!v && VACUUM_OUT.includes(v.state);
+      const v = this._st(b.v.vacuum), map = this._st(b.v.map), out = !!v && VACUUM_OUT.includes(v.state) && !elsewhere(b);
       b.lid.material.emissiveIntensity = v?.state === "cleaning" ? 0.8 : 0;
       b.b.classList.toggle("busy", v?.state === "cleaning"); b.b.title = `${v?.attributes.friendly_name || "Vacuum"}: ${v?.state || "unavailable"}`;
       if (!out) { b.b.classList.add("hide"); b.g.visible = false; if (b.tick) this._anim.delete(b.tick); b.to = b.tick = null; b.drawn = null; continue; }
@@ -455,7 +470,7 @@ export class VacMapCard extends HTMLElement {
   async _find(b, scene) {
     try {
       const img = await loadPixels(mapUrl(this._hass, b.v.map)), m = readMarkers(img), raw = b.fl.raw;
-      if (!m.robot || this._r !== scene) return;
+      if (!m.robot || this._r !== scene || !VACUUM_OUT.includes(this._hass.states[b.v.vacuum]?.state) || !b.drawn) return; // docked meanwhile
       // the picture is cut to the map, which can grow: the dock shows by how much everything moved
       let [dx, dy] = [0, 0];
       if (raw.size && (raw.size[0] !== img.width || raw.size[1] !== img.height)) { if (!raw.dock || !m.dock) return; dx = raw.dock[0] - m.dock[0]; dy = raw.dock[1] - m.dock[1]; }
@@ -504,22 +519,27 @@ export class VacMapCard extends HTMLElement {
   }
 
   // ---- a room's sheet: what it reads and its lights ----
-  _open(room) { this._sheetRoom = room; if (!this._sheet) { this._sheet = document.createElement("div"); this._sheet.className = "sheet"; this._sheet.setAttribute("role", "dialog"); this._stage.appendChild(this._sheet); this._sheet.addEventListener("click", (e) => this._sheetClick(e)); } this._drawSheet(); }
+  _open(room) { this._sheetRoom = room; if (!this._sheet) { this._sheet = document.createElement("div"); this._sheet.className = "sheet"; this._sheet.setAttribute("role", "dialog"); this._stage.appendChild(this._sheet); this._sheet.addEventListener("click", (e) => this._sheetClick(e)); this._sheet.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); const r = this._sheetRoom; this._close(); r?.nm.focus(); } }); } this._sheetKey = null; this._sheet.setAttribute("aria-label", room.r.name || "Room"); this._drawSheet(); }
   _close() { this._sheet?.remove(); this._sheet = this._sheetRoom = null; }
   _drawSheet() {
     const { r, x, lit } = this._sheetRoom, name = (e) => { const n = this._st(e)?.attributes.friendly_name || e, p = (r.name || "") + " "; return n.startsWith(p) && n.length > p.length ? n.slice(p.length) : n; };
-    const val = (e) => { const s = this._st(e); return !s ? "" : e.startsWith("climate.") ? `${s.attributes.current_temperature}°` : this._hass.formatEntityState ? this._hass.formatEntityState(s) : `${s.state}${s.attributes.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""}`; };
-    const line = (e, right) => `<div class="r"><span data-more="${esc(e)}">${esc(name(e))}</span>${right}</div>`;
+    const val = (e) => { const s = this._st(e); return !s ? "" : e.startsWith("climate.") ? (s.attributes.current_temperature == null ? "Unavailable" : `${s.attributes.current_temperature}°`) : this._hass.formatEntityState ? this._hass.formatEntityState(s) : `${s.state}${s.attributes.unit_of_measurement ? " " + s.attributes.unit_of_measurement : ""}`; };
+    const line = (e, right) => `<div class="r"><button class="n" data-more="${esc(e)}">${esc(name(e))}</button>${right}</div>`;
     const html = `<header><span>${esc(r.name || "Room")}</span>${lit.n > 1 ? `<button class="all" data-all="${lit.on ? "off" : "on"}">${lit.on ? "All off" : "All on"}</button>` : ""}<button class="x" data-close aria-label="Close">${svgIcon(ICON.close, 20)}</button></header>` +
       [x.temperature, x.humidity].filter(Boolean).map((e) => line(e, `<em>${esc(val(e))}</em>`)).join("") + x.media.filter((e) => this._st(e)?.state === "playing").map((e) => line(e, `<em>${esc(this._st(e).attributes.media_title || "Playing")}</em>`)).join("") +
       x.lights.map((e) => { const s = this._st(e); return s ? line(e, s.state === "unavailable" ? "<em>Unavailable</em>" : `<button class="tg" role="switch" aria-checked="${s.state === "on"}" aria-label="${esc(name(e))}" data-toggle="${esc(e)}"></button>`) : ""; }).join("") +
       (!r.area && !x.lights.length ? `<div class="r"><em>Edit the card and pick this room's area to see its lights and sensors here.</em></div>` : "");
-    if (html !== this._sheetHtml || !this._sheet.firstChild) { this._sheetHtml = html; this._sheet.innerHTML = html; }
+    // the same rows as before: only their values change, so a finger or the keyboard never loses its place
+    const key = html.replace(/aria-checked="\w+"/g, "").replace(/<em>[^<]*<\/em>/g, "<em></em>").replace(/data-all="\w+">[^<]*/, "");
+    if (key !== this._sheetKey) { this._sheetKey = key; this._sheet.innerHTML = html; return; }
+    const t = document.createElement("template"); t.innerHTML = html;
+    const now = this._sheet.querySelectorAll("em, .tg, .all"), next = t.content.querySelectorAll("em, .tg, .all");
+    now.forEach((o, i) => { const n = next[i]; if (o.matches(".tg")) o.setAttribute("aria-checked", n.getAttribute("aria-checked")); else if (o.textContent !== n.textContent) o.textContent = n.textContent; if (n.dataset.all) o.dataset.all = n.dataset.all; });
   }
   _sheetClick(e) {
     const t = e.target.closest("[data-close], [data-toggle], [data-all], [data-more]");
     if (!t) return;
-    const call = (ids, on) => { const by = {}; for (const id of ids) (by[id.split(".")[0]] ||= []).push(id); for (const [d, entity_id] of Object.entries(by)) this._hass.callService(d, on ? "turn_on" : "turn_off", { entity_id }); };
+    const call = (ids, on) => { if (ids.length) this._hass.callService(ids.every((id) => id.startsWith("light.")) ? "light" : "homeassistant", on ? "turn_on" : "turn_off", { entity_id: ids }); };
     if ("close" in t.dataset) this._close();
     else if (t.dataset.toggle) call([t.dataset.toggle], this._hass.states[t.dataset.toggle]?.state !== "on");
     else if (t.dataset.all) call(this._sheetRoom.x.lights.filter((id) => this._hass.states[id]?.state !== "unavailable"), t.dataset.all === "on");

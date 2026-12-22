@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { FLOORS, drawMap } from "../demo/house.mjs";
 import { readMap, readMarkers } from "../src/mapread.js";
-import { areaOf, boxOf, borders, cutLine, inPoly, labelAt, rectUnion, turnFloor, wallsOf } from "../src/geom.js";
+import { areaOf, boxOf, borders, cutLine, cutRooms, inPoly, labelAt, rectUnion, turnFloor, wallsOf } from "../src/geom.js";
 
 const mid = (s) => [(s[0] + s[2]) / 2, (s[1] + s[3]) / 2];
 
@@ -68,4 +68,71 @@ test("a quarter-turn four times is where it started; names stay inside their roo
   let t = f; for (let i = 0; i < 4; i++) t = turnFloor(t, 90);
   assert.deepEqual(t.rooms, f.rooms.map((r) => ({ ...r, points: r.points.map(([x, y]) => [x + 0, y + 0]) }))); assert.deepEqual(t.dock, f.dock);
   const l = labelAt(f.rooms[0].points); assert.ok(inPoly(l.x, l.y, f.rooms[0].points));
+});
+
+// ---- what once went wrong ----
+const turned = (m, deg) => { // the same map at an angle, in whole cells as the vacuum has it
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), w = m.width / 4, h = m.height / 4, W = Math.ceil(w * Math.abs(c) + h * Math.abs(s)) + 8, H = Math.ceil(w * Math.abs(s) + h * Math.abs(c)) + 8;
+  const o = { data: new Uint8ClampedArray(W * H * 64), width: W * 4, height: H * 4 };
+  for (let y = 0; y < H * 4; y++) for (let x = 0; x < W * 4; x++) {
+    const i = (x >> 2) - W / 2, j = (y >> 2) - H / 2, u = Math.round(i * c + j * s + w / 2), v = Math.round(-i * s + j * c + h / 2);
+    if (u >= 0 && v >= 0 && u < w && v < h) o.data.set(m.data.subarray(((v * 4 + 1) * m.width + u * 4 + 1) * 4, ((v * 4 + 1) * m.width + u * 4 + 1) * 4 + 4), (y * o.width + x) * 4);
+  }
+  return o;
+};
+const total = (rooms) => rooms.reduce((s, r) => s + areaOf(r.points) / 1e4, 0);
+const plan = (rooms, more = {}) => ({ name: "Test", dock: null, open: [], furniture: [], ...more, rooms: rooms.map(([id, ...r]) => [id, `Room ${id}`, ...r]) });
+const paint = (img, [x0, y0, x1, y1], c) => { for (let y = Math.round(y0 * 0.8); y < y1 * 0.8; y++) for (let x = Math.round(x0 * 0.8); x < x1 * 0.8; x++) img.data.set(c, (y * img.width + x) * 4); return img; };
+
+for (const deg of [5, 10, 15, 30, 45, 80]) test(`a home at ${deg} degrees to the picture keeps its rooms and size`, () => {
+  const m = readMap(turned(drawMap(FLOORS[0], { path: false, zone: false }), deg)), real = FLOORS[0].rooms.reduce((s, r) => s + (r[4] * r[5]) / 1e4, 0);
+  assert.equal(m.rooms.length, FLOORS[0].rooms.length);
+  assert.ok(Math.abs(total(m.rooms) - real) < real * 0.1, `${total(m.rooms)} m2 of ${real}`);
+});
+
+test("the dock is found as a browser hands it back: mixed into the floor, or a little off over nothing", () => {
+  const mixed = [165, 105, 189].map((v, k) => Math.round(v + (([102, 254, 218][k] - v) * 127) / 255));
+  const base = () => drawMap({ ...FLOORS[0], dock: null }, { path: false, zone: false });
+  for (const [box, c] of [[[300, 200, 330, 230], [...mixed, 255]], [[20, 20, 50, 50], [102, 255, 219, 127]]]) {
+    const d = readMarkers(paint(base(), box, c)).dock;
+    assert.ok(d && Math.abs(d[0] - (box[0] + 15)) < 3 && Math.abs(d[1] - (box[1] + 15)) < 3);
+  }
+});
+
+test("a drawn background or floor of no room does not flood into rooms", () => {
+  const f = plan([[16, 100, 100, 500, 400]], { open: [[600, 200, 600, 320]] }), img = drawMap(f, { path: false, zone: false });
+  for (let o = 0; o < img.data.length; o += 4) if (!img.data[o + 3]) img.data.set([19, 87, 148, 255], o);
+  assert.ok(Math.abs(total(readMap(img).rooms) - 20) < 1.5);
+});
+
+test("thin walls with small gaps stay walls, also under a no-go zone", () => {
+  const f = plan([[16, 100, 100, 400, 400], [17, 500, 100, 400, 400]]), img = drawMap(f, { path: false, zone: false, wobble: 0 });
+  for (let y = 120; y < 480; y += 40) for (let yy = y; yy < y + 5; yy += 5) paint(img, [485, yy, 510, yy + 5], [165, 105, 189, 255]); // a hole of one cell every 40 cm
+  assert.equal(readMap(img).open.length, 0);
+  assert.equal(readMap(paint(drawMap(f, { path: false, zone: false }), [470, 200, 530, 320], [174, 71, 91, 255])).open.length, 0);
+});
+
+test("a room inside a room comes after it", () => {
+  const f = plan([[17, 100, 100, 800, 700], [16, 400, 300, 200, 200]]), m = readMap(drawMap(f, { path: false, zone: false }));
+  assert.deepEqual(m.rooms.map((r) => r.ids[0]), [1, 16]);
+  assert.ok(borders(m.rooms).some((b) => b.a === 0 && b.b === 1));
+});
+
+test("erasing the middle of a room leaves a hole; drawing across one splits it", () => {
+  const A = { name: "A", area: "a", points: [[0, 0], [600, 0], [600, 600], [0, 600]] };
+  const [hole] = cutRooms([A], [200, 200, 400, 400]);
+  assert.equal(areaOf(hole.points) / 1e4, 32);
+  assert.ok(!inPoly(300, 300, hole.points) && inPoly(100, 300, hole.points) && inPoly(500, 300, hole.points));
+  const [more] = cutRooms([hole], [450, 250, 550, 350]);
+  assert.equal(areaOf(more.points) / 1e4, 31);
+  assert.ok(!inPoly(500, 300, more.points) && !inPoly(300, 300, more.points) && inPoly(425, 300, more.points));
+  assert.equal(cutRooms([A], [200, 0, 300, 600]).length, 1);
+  const parts = cutRooms([A], [200, 0, 300, 600], true);
+  assert.deepEqual(parts.map((r) => [r.name, r.area, areaOf(r.points) / 1e4]), [["A", "a", 18], ["", undefined, 12]]);
+});
+
+test("a big home is read in good time", () => {
+  const f = plan(Array.from({ length: 12 }, (_, i) => [1 + i, 100 + (i % 4) * 700, 100 + Math.floor(i / 4) * 700, 700, 700])), t = performance.now();
+  assert.equal(readMap(drawMap(f)).rooms.length > 6, true);
+  assert.ok(performance.now() - t < 6000);
 });

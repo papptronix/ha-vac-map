@@ -47,7 +47,7 @@ export const weather = {};
     const rnd = mulberry(11), mats = [], puffs = [], dark = this._dark, M = 330;
     for (const fl of this._floors) {
       const [x0, y0, x1, y1] = fl.box, polys = fl.outline;
-      const out = (x, y) => !polys.some((p) => inPoly(x, y, p));
+      const out = (x, y) => !polys.some((p) => inPoly(x, y, p)) && !this._floors.some((o) => o !== fl && x + fl.dx > o.box[0] + o.dx - 90 && x + fl.dx < o.box[2] + o.dx + 90); // nor in the floor beside it
       // a spot outdoors, and how solid it is (fading towards the edge of the drawn weather)
       const spot = () => { for (let i = 0; i < 40; i++) {
         const x = x0 - M + rnd() * (x1 - x0 + 2 * M), y = y0 - M + rnd() * (y1 - y0 + 2 * M);

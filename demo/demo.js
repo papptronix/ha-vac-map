@@ -57,4 +57,7 @@ if (q.has("width")) { at.style.width = q.get("width") + "px"; at.style.margin = 
 el.setConfig(config); at.appendChild(el); el.hass = hass; listeners.push(el);
 el.addEventListener("config-changed", (e) => { window.demo.config = e.detail.config; el.setConfig(e.detail.config); });
 el.addEventListener("hass-more-info", (e) => { window.demo.more = e.detail.entityId; });
-window.demo = { el, set, calls, config, states: () => hassNow.states };
+// tests: change anything about the pretend Home Assistant, or its maps
+const change = (more) => { hassNow = { ...hassNow, ...more }; for (const x of listeners) x.hass = hassNow; };
+const map = (i, floor, opt) => set(`image.robot_${i}_map`, new Date().toISOString(), { entity_picture: png(drawMap(floor, opt)) });
+window.demo = { el, set, calls, config, states: () => hassNow.states, hass: () => hassNow, change, map, FLOORS };

@@ -1,0 +1,10 @@
+name: An idea
+description: Something Vac Map could do, or another vacuum it could read
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like, and what for?
+    validations:
+      required: true

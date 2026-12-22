@@ -45,7 +45,7 @@ export const light = {};
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const x = x0 + (i + 0.5) * CELL, y = y0 + (j + 0.5) * CELL, n = j * w + i;
       let k = rooms.findIndex((r) => r.r.kind === "stairs" && inPoly(x, y, r.r.points));
-      if (k < 0) k = rooms.findIndex((r) => inPoly(x, y, r.r.points));
+      if (k < 0) k = rooms.findLastIndex((r) => inPoly(x, y, r.r.points));
       room[n] = k;
       open[n] = k >= 0 ? 1 : 0;
     }
@@ -256,7 +256,7 @@ export const light = {};
     }
     // it breathes slowly while something moves
     this._mvPulse ||= { tick: (t) => { const v = 0.82 + 0.18 * Math.sin(t / 700); for (const fl of this._floors) if (fl.lm) fl.lm.U.lmW.value = v; } };
-    if (live) this._anim.add(this._mvPulse); else this._anim.delete(this._mvPulse);
+    if (live && !matchMedia("(prefers-reduced-motion: reduce)").matches) this._anim.add(this._mvPulse); else this._anim.delete(this._mvPulse);
   };
 
   P._lmWrite = function (lm) {

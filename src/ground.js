@@ -23,10 +23,10 @@ export const ground = {};
     this._ground.geometry.dispose(); this._ground.removeFromParent();
     this._floors.forEach((fl, i) => {
       // the shadow on the ground: each floor its own plane, meeting halfway between floors drawn side by side
-      const a = i ? fl.box[0] - 130 : -9000, b = i < this._floors.length - 1 ? fl.box[2] + 130 : 9000, y = fl.fi ? -H.drop - H.slab - 1 : -H.slab - 1;
+      const a = i ? fl.box[0] - 130 : -9000, b = i < this._floors.length - 1 ? fl.box[2] + 130 : 9000, y = fl.level ? -H.drop - H.slab - 1 : -H.slab - 1;
       const m = this._add(fl, flat(new THREE.PlaneGeometry(b - a, 18000)), shade);
       m.position.set((a + b) / 2, y, (fl.box[1] + fl.box[3]) / 2); m.renderOrder = -1;
-      if (!fl.fi && this._config.ground !== false) this._lawn(fl, y - 0.5);
+      if (!fl.level && this._config.ground !== false) this._lawn(fl, y - 0.5);
       if (!i) this._ground = m;
     });
   };

@@ -112,6 +112,13 @@ export function wallsOf(floor) {
   return { walls: rectUnion(walls, cuts), rails, shell: rectUnion(bs.length ? shellRects(rooms) : []) };
 }
 
+// A shape as rectangles [x0, y0, x1, y1].
+export function rectsOf(points) {
+  const xs = uniq(points.map((p) => p[0])), ys = uniq(points.map((p) => p[1])), out = [];
+  for (let j = 0; j + 1 < ys.length; j++) for (let i = 0; i + 1 < xs.length; i++) if (inPoly((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2, points)) out.push([xs[i], ys[j], xs[i + 1], ys[j + 1]]);
+  return out;
+}
+
 const shellRects = (rooms) => { // every room, grown by the wall round it: the house's outline
   const out = [];
   for (const { points } of rooms) {
@@ -135,11 +142,11 @@ export function cutLine([x0, y0, x1, y1], gaps) {
 }
 
 // The best place for a room's name: the point furthest from its walls, moved to the middle of the free run across.
-export function labelAt(points) {
+export function labelAt(points, inside = []) {
   const [x0, y0, x1, y1] = boxOf(points), step = Math.max(10, Math.min(x1 - x0, y1 - y0) / 24);
   let best = null;
   for (let y = y0 + step / 2; y < y1; y += step) for (let x = x0 + step / 2; x < x1; x += step) {
-    if (!inPoly(x, y, points)) continue;
+    if (!inPoly(x, y, points) || inside.some((q) => inPoly(x, y, q))) continue;
     let d = Infinity;
     for (let i = 0; i < points.length; i++) {
       const [ax, ay] = points[i], [bx, by] = points[(i + 1) % points.length], L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
@@ -167,16 +174,32 @@ export function turnFloor(f, deg) {
 
 const cellsOf = (rects) => { const xs = uniq(rects.flatMap((r) => [r[0], r[2]])), ys = uniq(rects.flatMap((r) => [r[1], r[3]])); return [xs, ys]; };
 
-// Every room without the rectangle [x0, y0, x1, y1]. A room cut in two keeps its larger part; one that is gone is left out.
-export function cutRooms(rooms, rect) {
+// A shape with holes as one outline: a slit without width joins each hole to what is left of it.
+const joined = ([outer, ...holes]) => {
+  let ring = outer;
+  const corner = (h) => h.reduce((a, p, i) => (p[0] < h[a][0] || (p[0] === h[a][0] && p[1] < h[a][1]) ? i : a), 0);
+  for (const h of holes.map((q) => ({ q, k: corner(q) })).sort((a, b) => a.q[a.k][0] - b.q[b.k][0])) {
+    const [vx, vy] = h.q[h.k];
+    let at = -1, x = -Infinity;
+    ring.forEach(([ax, ay], i) => { const [bx, by] = ring[(i + 1) % ring.length]; if (ax === bx && ax < vx && ax > x && Math.min(ay, by) <= vy && Math.max(ay, by) >= vy) { x = ax; at = i; } });
+    if (at < 0) continue;
+    ring = [...ring.slice(0, at + 1), [x, vy], ...h.q.slice(h.k), ...h.q.slice(0, h.k + 1), [x, vy], ...ring.slice(at + 1)].filter((p, i, a) => { const q = a[(i + a.length - 1) % a.length]; return p[0] !== q[0] || p[1] !== q[1]; });
+  }
+  return ring;
+};
+
+// Every room without the rectangle [x0, y0, x1, y1]. A room cut in two keeps its larger part, and with `split` the other
+// parts become rooms too. One that is gone is left out.
+export function cutRooms(rooms, rect, split = false) {
   const out = [];
   for (const r of rooms) {
     const b = boxOf(r.points);
     if (rect[0] >= b[2] || rect[2] <= b[0] || rect[1] >= b[3] || rect[3] <= b[1]) { out.push(r); continue; }
     const [xs, ys] = cellsOf([rect, ...r.points.map(([x, y]) => [x, y, x, y])]), mid = (a, i) => (a[i] + a[i + 1]) / 2;
     const left = trace((i, j) => { const x = mid(xs, i), y = mid(ys, j); return inPoly(x, y, r.points) && !(x > rect[0] && x < rect[2] && y > rect[1] && y < rect[3]); }, xs, ys)
-      .sort((p, q) => areaOf(q[0]) - areaOf(p[0]))[0];
-    if (left && areaOf(left[0]) > 2500) out.push({ ...r, points: left[0] });
+      .map(joined).filter((p) => areaOf(p) > 2500).sort((p, q) => areaOf(q) - areaOf(p));
+    if (left.length) out.push({ ...r, points: left[0] });
+    if (split) for (const points of left.slice(1)) out.push({ name: "", ...(r.kind ? { kind: r.kind } : {}), ...(r.surface ? { surface: r.surface } : {}), points });
   }
   return out;
 }
@@ -197,3 +220,6 @@ export function stretchOn({ b, x, y, flat: f }, width) {
   const [a, c, p] = f ? [b.x0, b.x1, x] : [b.y0, b.y1, y], w = Math.min(width, c - a), s = Math.round(Math.max(a, Math.min(c - w, p - w / 2)));
   return f ? [s, b.y0, Math.round(s + w), b.y0] : [b.x0, s, b.x0, Math.round(s + w)];
 }
+
+// How much of two shapes lies on the same spot, cm2.
+export const overlap = (a, b) => { const R = rectsOf(b); return rectsOf(a).reduce((s, p) => s + R.reduce((t, q) => t + Math.max(0, Math.min(p[2], q[2]) - Math.max(p[0], q[0])) * Math.max(0, Math.min(p[3], q[3]) - Math.max(p[1], q[1])), 0), 0); };

@@ -1,18 +1,19 @@
 // What Home Assistant knows about a room: its area's lights, sensors, motion and media players.
 
 const first = (list) => list.length ? list[0] : null;
-const cache = new WeakMap(); // hass.entities -> { area id: [entity ids] }
+const cache = new WeakMap(); // hass.entities -> { devices, map: { area id: [entity ids] } }
 
 const byArea = (hass) => {
   const reg = hass.entities || {};
-  if (cache.has(reg)) return cache.get(reg);
+  const had = cache.get(reg);
+  if (had && had.devices === hass.devices) return had.map; // a device that moves to another area changes only hass.devices
   const out = {};
   for (const [id, e] of Object.entries(reg)) {
     if (e.hidden || e.entity_category) continue;
     const area = e.area_id || hass.devices?.[e.device_id]?.area_id;
     if (area) (out[area] ||= []).push(id);
   }
-  if (reg && typeof reg === "object") cache.set(reg, out);
+  cache.set(reg, { devices: hass.devices, map: out });
   return out;
 };
 
@@ -23,8 +24,11 @@ export function entitiesOf(hass, room) {
   const ids = (room.area && byArea(hass)[room.area]) || [], st = hass.states, skip = new Set(list(room.exclude) || []);
   const pick = (domain, classes) => ids.filter((e) => e.startsWith(domain + ".") && st[e] && !skip.has(e) && (!classes || classes.includes(st[e].attributes.device_class)));
   let lights = list(room.lights) || pick("light");
-  // a group (or a Hue room) stands for lights that are here anyway
-  if (!room.lights) { const g = lights.filter((e) => !Array.isArray(st[e].attributes.entity_id) && !st[e].attributes.is_hue_group); if (g.length) lights = g; }
+  // a group whose lights are all here anyway (or a Hue room, beside real lights) would count them twice
+  if (!room.lights) {
+    const alone = lights.filter((e) => !Array.isArray(st[e].attributes.entity_id) && !st[e].attributes.is_hue_group);
+    lights = lights.filter((e) => { const m = st[e].attributes.entity_id; return Array.isArray(m) ? !m.length || !m.every((x) => lights.includes(x)) : !st[e].attributes.is_hue_group || !alone.length; });
+  }
   const temps = pick("sensor", ["temperature"]).filter((e) => !isNaN(parseFloat(st[e].state)));
   return {
     lights,
@@ -91,8 +95,8 @@ export const doorState = (st, d) => {
   const c = d.contact && st(d.contact), l = d.lock && st(d.lock), bad = (s) => !s || ["unavailable", "unknown"].includes(s.state);
   const open = c ? (d.contact.startsWith("cover.") ? ["open", "opening", "closing"].includes(c.state) : c.state === "on") : false;
   const unlocked = !!l && !bad(l) && (d.lock.startsWith("lock.") ? !["locked", "locking"].includes(l.state) : l.state === "on");
-  const known = (!!d.contact && !bad(c)) || (!!d.lock && !bad(l));
-  return { open, unlocked, known, sensed: !!(d.contact || d.lock) };
+  const lockKnown = !!d.lock && !bad(l), known = !!(d.contact || d.lock) && (!d.contact || !bad(c)) && (!d.lock || lockKnown); // everything it has answers
+  return { open, unlocked, known, lockKnown, sensed: !!(d.contact || d.lock) };
 };
 
 export const isTvOn = (s) => !!s && !["off", "standby", "unavailable", "unknown"].includes(s.state);

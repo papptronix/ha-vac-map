@@ -1,44 +1,4 @@
-"""The built card in a real browser, on the demo's pretend Home Assistant. Run: npm run build && pytest test_browser"""
-import subprocess
-import time
-
-import pytest
-from playwright.sync_api import sync_playwright
-
-URL = "http://127.0.0.1:8099/demo/"
-
-
-@pytest.fixture(scope="session")
-def browser():
-    server = subprocess.Popen(["node", "demo/serve.mjs"], stdout=subprocess.PIPE)
-    server.stdout.readline()
-    with sync_playwright() as p:
-        b = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
-        yield b
-        b.close()
-    server.kill()
-
-
-@pytest.fixture
-def page(browser):
-    pages = []
-
-    def make(query="", width=440, height=900):
-        pg = browser.new_page(viewport={"width": width, "height": height})
-        pg.problems = []
-        pg.on("pageerror", lambda e: pg.problems.append(str(e)))
-        pg.on("console", lambda m: pg.problems.append(m.text) if m.type == "error" and "favicon" not in m.text and "404" not in m.text else None)
-        pg.goto(URL + "?" + query)
-        pg.wait_for_function("window.demo && (demo.el._built || demo.el.shadowRoot?.querySelector('.msg, .e'))")
-        pg.wait_for_timeout(500)
-        pages.append(pg)
-        return pg
-
-    yield make
-    for pg in pages:
-        assert pg.problems == []
-        pg.close()
-
+"""The built card in a real browser, on the demo's pretend Home Assistant."""
 
 AT = """(name) => { const el = demo.el, r = el._rooms.find((x) => x.r.name === name), v = r.anchor.clone(); v.x += r.fl.dx; v.y = 0; v.project(el._camera);
   const b = el._r.domElement.getBoundingClientRect(); return [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height]; }"""
@@ -148,6 +108,13 @@ def on_plan(pg, x, y):
     return pg.evaluate(SVG, [x, y])
 
 
+def drag_on(pg, a, b):
+    pg.mouse.move(*on_plan(pg, *a))
+    pg.mouse.down()
+    pg.mouse.move(*on_plan(pg, *b), steps=4)
+    pg.mouse.up()
+
+
 def test_setup_from_nothing_to_a_named_house(page):
     pg = page("empty&edit")
     pg.get_by_role("button", name="Add a floor").click()
@@ -185,17 +152,14 @@ def test_setup_doors_openings_tvs_draw_and_erase(page):
     pg.get_by_label("TV").select_option("media_player.living_tv")
     assert pg.evaluate("demo.config.floors[0].tvs.at(-1).side") == [0, 1]
 
-    def drag(a, b):
-        pg.mouse.move(*on_plan(pg, *a)); pg.mouse.down(); pg.mouse.move(*on_plan(pg, *b), steps=4); pg.mouse.up()
-
     pg.get_by_role("button", name="Draw").click()
-    drag((108, 100), (300, 260))
+    drag_on(pg, (108, 100), (300, 260))
     rooms = pg.evaluate("demo.config.floors[0].rooms")
     assert len(rooms) == 7 and rooms[-1]["points"][0] == [100, 100]
     assert len(rooms[0]["points"]) == 6, "the living room made way"
     pg.get_by_label("Kind").select_option("stairs")
     pg.get_by_role("button", name="Erase").click()
-    drag((1000, 20), (1300, 440))
+    drag_on(pg, (1000, 20), (1300, 440))
     rooms = pg.evaluate("demo.config.floors[0].rooms")
     assert max(p[0] for p in next(r for r in rooms if r["name"] == "Kitchen")["points"]) == 1000
     # what the editor makes, the card can draw

@@ -1,5 +1,6 @@
 // The setup screen: choose each floor's map, then name the rooms and mark openings, doors and TVs on a drawing of it.
-import { boxOf, borders, cutLine, cutRooms, inPoly, labelAt, nearestWall, stretchOn, turnFloor, turner, wallsOf } from "./geom.js";
+import { boxOf, borders, cutLine, cutRooms, inPoly, labelAt, nearestWall, overlap, rectsOf, stretchOn, turnFloor, turner, wallsOf } from "./geom.js";
+import { readConfig } from "./config.js";
 import { readMap } from "./mapread.js";
 import { loadPixels, mapUrl } from "./mapimage.js";
 import { esc } from "./util.js";
@@ -23,7 +24,8 @@ const CSS = `
   .hint { font-size: 13px; color: var(--secondary-text-color); margin: 0; }
   .err { font-size: 13px; color: var(--error-color, #db4437); margin: 0; }
   .box { border: 1px solid var(--divider-color, #8885); border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
-  svg { width: 100%; max-height: 420px; display: block; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 12px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
+  svg { width: 100%; max-height: 420px; display: block; touch-action: pan-y; user-select: none; -webkit-user-select: none; border-radius: 12px; background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
+  svg.drag { touch-action: none; }
   .rm { fill: color-mix(in srgb, var(--primary-color) 14%, var(--card-background-color, #fff)); cursor: pointer; }
   .rm.no { fill: color-mix(in srgb, var(--warning-color, #f4b400) 22%, var(--card-background-color, #fff)); }
   .rm.on { fill: color-mix(in srgb, var(--primary-color) 45%, var(--card-background-color, #fff)); }
@@ -42,8 +44,8 @@ const norm = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^\
 class VacMapEditor extends HTMLElement {
   setConfig(config) {
     if (this._sent && JSON.stringify(config) === this._sent) return; // our own change coming back
-    this._c = JSON.parse(JSON.stringify(config));
-    this._c.floors ||= [];
+    this._sent = null;
+    this._c = readConfig(config);
     this._f = Math.min(this._f || 0, Math.max(0, this._c.floors.length - 1));
     this._draw();
   }
@@ -61,9 +63,13 @@ class VacMapEditor extends HTMLElement {
     const all = Object.keys(this._hass.states).filter((e) => e.startsWith("image.")), rob = all.filter((e) => this._hass.entities?.[e]?.platform === "roborock");
     return rob.length ? rob : all;
   }
+  _robMaps() { return Object.keys(this._hass.states).filter((e) => e.startsWith("image.") && this._hass.entities?.[e]?.platform === "roborock"); }
   async _read(again) {
-    const f = this.floor, map = f.map;
+    const f = this.floor, map = f.map, run = (this._run = (this._run || 0) + 1);
+    const stale = () => run !== this._run || !this._c.floors.includes(f) || f.map !== map; // another map was picked, or the floor is gone
     this._busy = true; this._err = ""; this._draw();
+    await new Promise((r) => setTimeout(r, 40)); // let "Reading the map" show first
+    if (stale()) return;
     try {
       const url = mapUrl(this._hass, map);
       if (!url) throw new Error("This map has no picture right now. Is the vacuum online?");
@@ -71,17 +77,45 @@ class VacMapEditor extends HTMLElement {
       if (!m.rooms.length) throw new Error("No rooms were found on this picture. Vac Map reads the maps of Home Assistant's Roborock integration.");
       const dev = this._hass.entities?.[map]?.device_id, vac = dev && Object.keys(this._hass.entities).find((e) => e.startsWith("vacuum.") && this._hass.entities[e].device_id === dev);
       const names = vac ? await this._names(vac, map) : {};
-      const areas = Object.values(this._hass.areas || {}), old = f.rooms || [];
-      f.rooms = m.rooms.map((r) => {
-        const l = labelAt(r.points), was = old.find((o) => inPoly(l.x, l.y, o.points)), id = r.ids.find((i) => names[i]);
-        const name = (again && was?.name) || names[id] || was?.name || "", area = was?.area || areas.find((a) => [a.name, ...(a.aliases || [])].some((n) => norm(n) && norm(n) === norm(name)))?.area_id;
-        return { ...(was && again ? { ...was } : {}), name, ...(area ? { area } : {}), points: r.points };
-      });
-      Object.assign(f, { open: m.open, size: m.size }); if (m.dock) f.dock = m.dock; else delete f.dock;
+      if (stale()) return;
+      const areas = Object.values(this._hass.areas || {}), appName = (r) => { const n = r.ids.filter((i) => names[i]); return n.length === 1 ? names[n[0]] : ""; }; // two rooms can share a colour: then nobody knows which is which
+      const areaOf = (name) => areas.find((a) => [a.name, ...(a.aliases || [])].some((n) => norm(n) && norm(n) === norm(name)))?.area_id;
+      const fresh = (r) => { const name = appName(r), area = areaOf(name); return { name, ...(area ? { area } : {}), ...(name ? { app: name } : {}), points: r.points }; };
+      if (!again) f.rooms = m.rooms.map(fresh);
+      else {
+        // the picture is cut to the map, which can grow: the dock shows how far everything moved
+        const grew = f.size && (f.size[0] !== m.size[0] || f.size[1] !== m.size[1]), d = grew && f.dock && m.dock ? [m.dock[0] - f.dock[0], m.dock[1] - f.dock[1]].map((v) => Math.round(v / 5) * 5) : [0, 0];
+        const pt = ([x, y]) => [x + d[0], y + d[1]], seg = ([a, b, c, e]) => [a + d[0], b + d[1], c + d[0], e + d[1]];
+        const old = (f.rooms || []).map((r) => ({ ...r, points: r.points.map(pt) })), used = new Set();
+        // set up before 0.1.3, which didn't note what was drawn: a room that none on the map covers best was drawn by hand
+        if (f.rooms?.length && !old.some((o) => o.app || o.drawn)) {
+          const most = m.rooms.map((r) => old.map((o) => ({ o, on: overlap(r.points, o.points) })).sort((a, b) => b.on - a.on)[0]).filter((x) => x?.on > 0).map((x) => x.o);
+          for (const o of old) if (!most.includes(o)) o.drawn = true;
+        }
+        const drawn = old.filter((o) => o.drawn);
+        // what was erased or drawn by hand stays so
+        f.erased = (f.erased || []).map(seg);
+        let rooms = m.rooms.map(fresh);
+        for (const r of f.erased) rooms = cutRooms(rooms, r);
+        for (const o of drawn) for (const r of rectsOf(o.points)) rooms = cutRooms(rooms, r, true);
+        // each room takes over the setup of the one it was: the same name in the app first, then the one it covers most
+        const best = rooms.flatMap((r, i) => old.filter((o) => !o.drawn).map((o) => ({ i, o, same: !!r.app && r.app === o.app, on: overlap(r.points, o.points) })))
+          .filter((p) => p.same || (p.on > 0 && (!p.o.app || !rooms[p.i].app))).sort((p, q) => q.same - p.same || q.on - p.on), took = new Map();
+        for (const p of best) if (!took.has(p.i) && !used.has(p.o)) { took.set(p.i, p.o); used.add(p.o); }
+        const news = rooms.filter((r, i) => !took.has(i));
+        rooms = rooms.map((r, i) => (took.has(i) ? { ...took.get(i), ...(r.app ? { app: r.app } : {}), points: r.points } : r)); rooms.push(...drawn);
+        // openings as they were set, and the map's own ones only beside a room that is new
+        const kept = (f.open || []).map(seg);
+        f.open = [...kept, ...m.open.filter((s) => news.some((r) => borders([r]).some((b) => !cutLine(s, [[b.x0, b.y0, b.x1, b.y1]]).length)) && !kept.some((k) => cutLine(s, [k]).length !== 1 || !same(cutLine(s, [k])[0], s)))];
+        f.doors = (f.doors || []).map((x) => ({ ...x, at: seg(x.at) })); f.tvs = (f.tvs || []).map((x) => ({ ...x, at: seg(x.at) }));
+        f.rooms = rooms; this._onWalls(f); this._tidy(f);
+      }
+      if (!again) f.open = m.open;
+      f.size = m.size; if (m.dock) f.dock = m.dock; else delete f.dock;
       if (vac) f.vacuum = vac;
-      if (!again) { f.doors = []; f.tvs = []; }
+      if (!again) { f.doors = []; f.tvs = []; delete f.erased; }
       this._mode = "rooms"; this._pick = null;
-    } catch (e) { this._err = e.message || String(e); }
+    } catch (e) { if (stale()) return; this._err = e.message || String(e); }
     this._busy = false; this._save();
   }
   // The rooms' names from the Roborock app: the integration's get_maps action. Without them the rooms are simply unnamed.
@@ -114,18 +148,25 @@ class VacMapEditor extends HTMLElement {
       if (f.rooms?.length || !f.map) h += `<div class="modes">${MODES.map(([k, n]) => `<button data-mode="${k}" class="${k === mode ? "on" : ""}">${n}</button>`).join("")}</div><p class="hint">${MODES.find((m) => m[0] === mode)[2]}</p>${this._svg(f)}${this._form(f)}`;
       h += `<div><button class="btn bad" data-act="${this._sure ? "gone" : "sure"}">${this._sure ? "Yes, delete this floor" : "Delete this floor"}</button></div>`;
     }
-    h += `<details class="box"${details ? " open" : ""}><summary>Direction and weather</summary><div class="g"><label>The top of the plan faces<select data-c="north">${opt([["0", "North"], ["45", "North-east"], ["90", "East"], ["135", "South-east"], ["180", "South"], ["225", "South-west"], ["270", "West"], ["315", "North-west"]], c.north == null ? "" : String(c.north), "I don't know")}</select></label>
+    h += `<details class="box"${details ? " open" : ""}><summary>Direction and weather</summary><div class="g"><label>The top of the plan faces<select data-c="north">${opt([["0", "North"], ["45", "North-east"], ["90", "East"], ["135", "South-east"], ["180", "South"], ["225", "South-west"], ["270", "West"], ["315", "North-west"], ...(c.north != null && c.north % 45 ? [[String(c.north), `${c.north}°`]] : [])], c.north == null ? "" : String(c.north), "I don't know")}</select></label>
       <label>Weather<select data-c="weather">${opt(ents(["weather"]), c.weather, "None")}</select></label><label>Ground around the house<select data-c="ground">${opt([["on", "Lawn"], ["off", "None"]], c.ground === false ? "off" : "on")}</select></label></div></details></div>`;
     this.shadowRoot.innerHTML = h;
     const svg = this.shadowRoot.querySelector("svg"); if (svg) this._touch(svg);
-    if (f?.map && !f.rooms?.length && !this._busy && !this._err && mapUrl(this._hass, f.map)) this._read(false); // a new card: read its map straight away
+    if (f?.map && !f.rooms && !this._busy && !this._err && mapUrl(this._hass, f.map)) this._read(false); // a new card: read its map straight away
+  }
+
+  // The drawing and the tabs only: the fields stay, so what is being typed or pressed is never taken away.
+  _refresh() {
+    const old = this.shadowRoot.querySelector("svg"), f = this.floor;
+    if (old && f) { const t = document.createElement("template"); t.innerHTML = this._svg(f); const n = t.content.firstChild; old.setAttribute("viewBox", n.getAttribute("viewBox")); old.replaceChildren(...n.childNodes); }
+    this.shadowRoot.querySelectorAll(".tabs [data-floor]").forEach((b, i) => { b.textContent = this._c.floors[i]?.name || `Floor ${i + 1}`; });
   }
 
   _svg(f) {
     const t = turnFloor({ ...f, rooms: f.rooms || [] }, f.rotate ?? this._c.rotate), mode = this._mode, d = (rs) => rs.map((r) => "M" + r.map((p) => p.join()).join("L") + "Z").join("");
     const b = t.rooms.length ? boxOf(t.rooms.flatMap((r) => r.points)) : [0, 0, 1000, 800], m = 120, sz = Math.max(b[2] - b[0], b[3] - b[1]) / 26, line = (s, cls) => `<line x1="${s[0]}" y1="${s[1]}" x2="${s[2]}" y2="${s[3]}" class="${cls}"/>`;
     const w = wallsOf(t), p = this._pick;
-    return `<svg viewBox="${b[0] - m} ${b[1] - m} ${b[2] - b[0] + 2 * m} ${b[3] - b[1] + 2 * m}" role="img" aria-label="The plan of this floor">` +
+    return `<svg class="${["draw", "erase"].includes(mode) ? "drag" : ""}" viewBox="${b[0] - m} ${b[1] - m} ${b[2] - b[0] + 2 * m} ${b[3] - b[1] + 2 * m}" role="img" aria-label="The plan of this floor">` +
       t.rooms.map((r, i) => `<path d="${d([r.points])}" data-room="${esc(r.name || i)}" class="rm${mode === "rooms" && p === i ? " on" : ""}${r.area || r.kind === "stairs" || r.kind === "open" ? "" : " no"}"/>`).join("") +
       `<path class="wl" d="${w.walls.map(d).join("")}"/>` + (t.open || []).map((s) => line(s, "op")).join("") + (t.doors || []).map((x, i) => line(x.at, "dr" + (mode === "doors" && p === i ? " on" : ""))).join("") +
       (t.tvs || []).map((x, i) => line(x.at.map((v, k) => v + (x.side?.[k % 2] || 0) * 14), "tv" + (mode === "tvs" && p === i ? " on" : ""))).join("") +
@@ -157,29 +198,32 @@ class VacMapEditor extends HTMLElement {
   // ---- changes ----
   _change(e) {
     const d = e.target.dataset, v = e.target.value, f = this.floor, set = (o, k) => { if (v === "" || (k === "kind" && v === "room")) delete o[k]; else o[k] = v; };
-    if (d.f === "map") { const was = f.map; set(f, "map"); if (f.map && f.map !== was) { for (const k of ["rooms", "open", "doors", "tvs", "dock", "size", "vacuum"]) delete f[k]; this._pick = null; return this._read(false); } return this._save(); }
-    if (d.f === "rotate") { if (+v || this._c.rotate) f.rotate = +v; else delete f.rotate; return this._save(); }
-    if (d.f) { set(f, d.f); return this._save(); }
+    if (d.f === "map") { const was = f.map; set(f, "map"); if (f.map !== was) { this._run = (this._run || 0) + 1; this._busy = false; for (const k of ["rooms", "open", "doors", "tvs", "dock", "size", "vacuum"]) delete f[k]; this._pick = null; this._err = ""; if (f.map) return this._read(false); f.rooms = []; } return this._save(); }
+    if (d.f === "rotate") { if (+v || this._c.rotate) f.rotate = +v; else delete f.rotate; return this._change2(); }
+    if (d.f) { set(f, d.f); return this._change2(); }
     if (d.c === "north") { if (v === "") delete this._c.north; else this._c.north = +v; }
     else if (d.c === "ground") { if (v === "off") this._c.ground = false; else delete this._c.ground; } else if (d.c) set(this._c, d.c);
     else if (d.i) {
       const it = (this._mode === "rooms" ? f.rooms : this._mode === "doors" ? f.doors : f.tvs)[this._pick];
       if (d.i === "width") {
-        const [a, b, c2, d2] = it.at, flat = b === d2, w = Math.max(40, Math.min(800, +v || 90)), x = (a + c2) / 2, y = (b + d2) / 2, on = nearestWall(f.rooms, x, y, 5);
+        const [a, b, c2, d2] = it.at, flat = b === d2, w = Math.max(40, Math.min(800, +v || 90)), x = (a + c2) / 2, y = (b + d2) / 2, on = nearestWall(f.rooms, x, y, 5, (b) => (b.y0 === b.y1) === flat);
         it.at = on ? stretchOn({ ...on, x, y }, w) : flat ? [x - w / 2, b, x + w / 2, b] : [a, y - w / 2, a, y + w / 2];
       } else set(it, d.i);
-      if (d.i === "area" && v && !it.name) it.name = this._hass.areas[v]?.name || "";
+      if (d.i === "area" && v && !it.name) { it.name = this._hass.areas[v]?.name || ""; const n = this.shadowRoot.querySelector("[data-i=name]"); if (n) n.value = it.name; }
+      if (d.i === "kind") return this._save(); // other fields belong to it
     }
-    this._save();
+    this._change2();
   }
+  _change2() { this._save(false); this._refresh(); }
 
   _click(e) {
     const b = e.target.closest("button"); if (!b) return;
     const d = b.dataset, f = this.floor, was = this._sure; this._sure = false;
+    if (this._busy && !d.floor) return;
     if (d.floor) { this._f = +d.floor; this._pick = null; this._err = ""; return this._draw(); }
     if (d.mode) { this._mode = d.mode; this._pick = null; return this._draw(); }
     if (d.act === "add") {
-      const used = this._c.floors.map((x) => x.map), map = this._maps().find((m) => !used.includes(m));
+      const used = this._c.floors.map((x) => x.map), map = this._robMaps().find((m) => !used.includes(m));
       this._c.floors.push({ name: ["Downstairs", "Upstairs", "Top floor"][this._c.floors.length] || `Floor ${this._c.floors.length + 1}`, ...(map ? { map } : { rooms: [] }) });
       this._f = this._c.floors.length - 1; this._pick = null; this._err = "";
       return map ? this._read(false) : this._save();
@@ -195,11 +239,17 @@ class VacMapEditor extends HTMLElement {
     f.open = (f.open || []).filter((s) => on(s, true)); f.doors = (f.doors || []).filter((d) => on(d.at)); f.tvs = (f.tvs || []).filter((t) => on(t.at));
   }
 
+  // After the map was read again a wall may lie a few cm further: doors, TVs and openings go along.
+  _onWalls(f) {
+    const put = (s, inner) => { const w = nearestWall(f.rooms, (s[0] + s[2]) / 2, (s[1] + s[3]) / 2, 30, (b) => (b.x0 === b.x1) === (s[0] === s[2]) && (!inner || (b.a >= 0 && b.b >= 0))); return w ? stretchOn(w, Math.abs(s[2] - s[0]) + Math.abs(s[3] - s[1])) : s; };
+    f.open = f.open.map((s) => put(s, true)); f.doors = f.doors.map((d) => ({ ...d, at: put(d.at) })); f.tvs = f.tvs.map((t) => ({ ...t, at: put(t.at) }));
+  }
+
   _touch(svg) {
-    const back = turner(360 - (this.floor.rotate ?? this._c.rotate ?? 0)), at = (e) => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; }, sel = svg.querySelector(".sel");
-    let from = null;
+    const back = (p) => turner(360 - (this.floor.rotate ?? this._c.rotate ?? 0))(p), at = (e) => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return [p.x, p.y]; }, sel = svg.querySelector(".sel");
+    let from = null, start = null;
     const box = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
-    svg.addEventListener("pointerdown", (e) => { from = at(e); if (["draw", "erase"].includes(this._mode)) { svg.setPointerCapture(e.pointerId); e.preventDefault(); } });
+    svg.addEventListener("pointerdown", (e) => { if (this._busy) return; from = at(e); start = [e.clientX, e.clientY]; if (["draw", "erase"].includes(this._mode)) { svg.setPointerCapture(e.pointerId); e.preventDefault(); } });
     svg.addEventListener("pointermove", (e) => {
       if (!from || !["draw", "erase"].includes(this._mode)) return;
       const [x0, y0, x1, y1] = box(from, at(e)); for (const [k, v] of [["x", x0], ["y", y0], ["width", x1 - x0], ["height", y1 - y0], ["visibility", "visible"]]) sel.setAttribute(k, v);
@@ -209,14 +259,15 @@ class VacMapEditor extends HTMLElement {
       if (!from) return;
       const a = from, b = at(e); from = null;
       if (["draw", "erase"].includes(this._mode)) return this._box(box(back(a), back(b)));
-      this._tap(...back(b));
+      if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 10) this._tap(...back(b)); // else a swipe
     });
   }
   _box(r) {
     const f = this.floor, snap = this._snap(f.rooms || []); r = [snap(r[0], 0), snap(r[1], 1), snap(r[2], 0), snap(r[3], 1)];
     if (r[2] - r[0] < 40 || r[3] - r[1] < 40) return this._draw();
-    f.rooms = cutRooms(f.rooms || [], r);
-    if (this._mode === "draw") { f.rooms.push({ name: "", points: [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]] }); this._mode = "rooms"; this._pick = f.rooms.length - 1; }
+    f.rooms = cutRooms(f.rooms || [], r, this._mode === "draw");
+    if (this._mode === "erase" && f.map) (f.erased ||= []).push(r);
+    if (this._mode === "draw") { f.rooms.push({ name: "", drawn: true, points: [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]] }); this._mode = "rooms"; this._pick = f.rooms.length - 1; }
     this._tidy(f); this._save();
   }
   // A drawn box takes the lines of the walls it comes close to, else whole 5 cm.

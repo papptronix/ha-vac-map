@@ -9,15 +9,17 @@ export const CSS = `
   .seg button.sel { background: var(--card-background-color, #fff); color: var(--primary-text-color); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
   .wide .seg, .one .seg { display: none; }
   .sum { font-size: 13px; color: var(--secondary-text-color); margin: 4px 2px; min-height: 1.3em; flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 2px 12px; }
-  .sum span { display: inline-flex; align-items: center; gap: 4px; }
+  .sum button { all: unset; cursor: pointer; }
+  .sum span, .sum button { display: inline-flex; align-items: center; gap: 4px; }
   .sum svg { fill: currentColor; flex: none; }
   .sum .bad { color: var(--vm-bad); font-weight: 600; }
+  .sum .warn { color: var(--warning-color, #f4b400); font-weight: 600; }
   .sum .good { color: color-mix(in srgb, var(--vm-good) 75%, var(--primary-text-color)); font-weight: 600; }
   .stage { position: relative; width: 100%; margin-top: 4px; }
   canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; outline: none; }
   .ov { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
   .lbl { position: absolute; transform: translate(-50%, -50%); text-align: center; white-space: nowrap; }
-  .nm { font-size: 12.5px; font-weight: 600; color: var(--primary-text-color); line-height: 1.15;
+  .nm { all: unset; display: block; font-size: 12.5px; font-weight: 600; color: var(--primary-text-color); line-height: 1.15;
         text-shadow: 0 0 6px var(--card-background-color, #fff), 0 0 2px var(--card-background-color, #fff); }
   .row { display: flex; gap: 6px; justify-content: center; align-items: center; margin-top: 3px; }
   .row:empty { display: none; }
@@ -43,13 +45,13 @@ export const CSS = `
   .sheet header span { flex: 1; }
   .sheet .x { all: unset; cursor: pointer; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; fill: var(--secondary-text-color); }
   .sheet .r { display: flex; gap: 8px; align-items: center; min-height: 40px; border-top: 1px solid var(--divider-color, #8883); font-size: 14px; }
-  .sheet .r > span { flex: 1; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .sheet .n { all: unset; flex: 1; min-height: 40px; display: flex; align-items: center; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
   .sheet .r em { font-style: normal; color: var(--secondary-text-color); }
   .sheet .tg { all: unset; cursor: pointer; width: 42px; height: 24px; border-radius: 999px; background: color-mix(in srgb, var(--primary-text-color) 22%, transparent); position: relative; transition: background .2s; }
   .sheet .tg::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; }
   .sheet .tg[aria-checked=true] { background: var(--primary-color); }
   .sheet .tg[aria-checked=true]::after { transform: translateX(18px); }
   .sheet .all { all: unset; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--primary-color); padding: 8px; }
-  .ob:focus-visible, .seg button:focus-visible, .sheet button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .ob:focus-visible, .nm:focus-visible, .sum button:focus-visible, .seg button:focus-visible, .sheet button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { .ob.bot.busy { animation: none; } }
 `;
