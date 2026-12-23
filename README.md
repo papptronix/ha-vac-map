@@ -1,44 +1,57 @@
-<p align="center"><img src="docs/brand/logo@2x.png" alt="Vac Map" width="400"></p>
+<img src="docs/brand/logo@2x.png" alt="Vac Map" width="340">
 
-<h3 align="center">A live 3D floor plan for Home Assistant.</h3>
+[![Release](https://img.shields.io/github/v/release/papptronix/ha-vac-map?color=c8922a&label=release)](https://github.com/papptronix/ha-vac-map/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/papptronix/ha-vac-map/total?color=c8922a)](https://github.com/papptronix/ha-vac-map/releases)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.1%2B-41BDF5?logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
+[![HACS default list](https://img.shields.io/github/pulls/detail/state/hacs/default/16970?label=HACS%20default%20list&logo=homeassistantcommunitystore&logoColor=white)](https://github.com/hacs/default/pull/16970)
+[![License: MIT](https://img.shields.io/github/license/papptronix/ha-vac-map?color=c8922a)](LICENSE)
 
-<p align="center">
-  <a href="https://github.com/papptronix/ha-vac-map/releases/latest"><img src="https://img.shields.io/github/v/release/papptronix/ha-vac-map?color=c8922a&label=release" alt="Release"></a>
-  <a href="https://github.com/papptronix/ha-vac-map/releases"><img src="https://img.shields.io/github/downloads/papptronix/ha-vac-map/total?color=c8922a" alt="Downloads"></a>
-  <a href="https://www.home-assistant.io/"><img src="https://img.shields.io/badge/Home%20Assistant-2026.1%2B-41BDF5?logo=homeassistant&logoColor=white" alt="Home Assistant 2026.1 or later"></a>
-  <a href="https://github.com/hacs/default/pull/16970"><img src="https://img.shields.io/github/pulls/detail/state/hacs/default/16970?label=HACS%20default%20list&logo=homeassistantcommunitystore&logoColor=white" alt="State of the pull request to the HACS default list"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/papptronix/ha-vac-map?color=c8922a" alt="MIT license"></a>
-</p>
-<p align="center">
-  <a href="https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml"><img src="https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
-  <a href="https://github.com/papptronix/ha-vac-map/actions/workflows/hacs.yml"><img src="https://github.com/papptronix/ha-vac-map/actions/workflows/hacs.yml/badge.svg" alt="HACS validation"></a>
-  <a href="https://github.com/papptronix/ha-vac-map/actions/workflows/codeql.yml"><img src="https://github.com/papptronix/ha-vac-map/actions/workflows/codeql.yml/badge.svg" alt="CodeQL security scan"></a>
-</p>
+[![Tests](https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml/badge.svg)](https://github.com/papptronix/ha-vac-map/actions/workflows/tests.yml)
+[![HACS validation](https://github.com/papptronix/ha-vac-map/actions/workflows/hacs.yml/badge.svg)](https://github.com/papptronix/ha-vac-map/actions/workflows/hacs.yml)
+[![CodeQL](https://github.com/papptronix/ha-vac-map/actions/workflows/codeql.yml/badge.svg)](https://github.com/papptronix/ha-vac-map/actions/workflows/codeql.yml)
 
-<p align="center"><img src="docs/hero.png" alt="Build your floor plan from a vacuum map: the flat, coloured map, then walls rising from it, then the finished 3D home with its rooms lit" width="880"></p>
+**A live 3D floor plan, built from your robot vacuum's map.** Your vacuum has already measured every room. Vac Map turns
+that into a small 3D house that looks the way your home does right now.
 
-Your vacuum has already measured every room. Vac Map turns its map into a small 3D house on your dashboard that looks the
-way your home does right now.
+<p align="center"><img src="docs/hero.png" alt="Build your floor plan from a vacuum map: the flat, coloured map, then walls rising from it, then the finished 3D home with its rooms lit" width="800"></p>
 
-- 💡 **Light** in each room's real colour, spilling through doorways and stopping at walls
-- ☀️ **Sun and weather** as they are outside
-- 🚪 **Doors and locks** that open, close and warn you
-- 🌡️ **Temperature, motion and TVs** in every room
-- 🤖 **Your vacuum**, moving through the house as it cleans
+## Why Vac Map
 
-One card, nothing else to install. It runs in your browser, and nothing leaves your home.
+- 🧹 **No drawing.** Rooms, names, walls and openings come from the map your Roborock already made.
+- 💡 **Real light.** Each room glows in its lamps' own colour, spilling through doorways and stopping at walls.
+- ☀️ **Sun and weather.** The sun stands where it does outside, and rain falls around the house when it rains.
+- 🚪 **Doors and locks.** They open, close and warn you, right where they are.
+- 🌡️ **Every room at a glance.** Temperature, motion and TVs, on the plan.
+- 🤖 **Your vacuum, live.** Watch it move through the house as it cleans.
+- 👆 **Tap a room** for its lights and readings.
+- 🏘️ **Every floor.** Swipe from one to the next.
+- ✏️ **Finish it your way.** Add stairs, doors and TVs, or erase what the vacuum saw through a window.
+- 🔒 **Private.** It runs in your browser, and nothing leaves your home.
 
-<p align="center"><img src="docs/phone.png" alt="Three phone screens: by day, at night in the rain, and a room's lights and readings" width="820"></p>
+<p align="center"><img src="docs/screens.png" alt="Vac Map on three phones: by day, at night in the rain, and a room's lights and readings" width="800"></p>
 
-## Install
+## How it works
 
-[![Open Vac Map in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=papptronix&repository=ha-vac-map&category=plugin)
+The card reads the map picture from Home Assistant's Roborock integration, finds the rooms by their colours, and builds
+straight walls and doorways from them. You match each room to a Home Assistant area once, and its lights and sensors
+follow. From then on it is a live view: it redraws when something in your home changes.
 
-1. Press the button and download **Vac Map**. Or in HACS, open **Custom repositories** and add `papptronix/ha-vac-map` as a **Dashboard**.
-2. Reload the page, then add the **Vac Map** card to a dashboard.
+## What you need
 
-You need a **Roborock** in Home Assistant's [Roborock integration](https://www.home-assistant.io/integrations/roborock/).
-With another vacuum, or none, you can draw the rooms yourself.
+- Home Assistant 2026.1 or later, with [HACS](https://hacs.xyz/) (built in as **Marketplace** since 2026.11)
+- A **Roborock** in Home Assistant's [Roborock integration](https://www.home-assistant.io/integrations/roborock/). With
+  another vacuum, or none, you can draw the rooms yourself
+
+## Install (about 5 minutes)
+
+1. **Get it.** [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=papptronix&repository=ha-vac-map&category=plugin)
+   then **Download**. By hand: open HACS (Settings → Marketplace in Home Assistant 2026.11 and later), ⋮ → **Custom
+   repositories**, add `papptronix/ha-vac-map` as a **Dashboard**, then find **Vac Map** in the list.
+2. **Reload the page**, so your browser loads the card.
+3. **Add the card.** Edit a dashboard → **Add card** → **Vac Map**. It reads your map by itself.
+4. **Finish it** on the setup screen, below.
+
+---
 
 ## Set up
 
@@ -56,14 +69,17 @@ Add a floor for each map. Turn them all the same way, say which way that is, and
 
 <br clear="right">
 
-## Moving around
+## Using it
 
-Tap a room for its lights and readings. Pinch to zoom, twist to turn, swipe for the next floor. With a mouse, drag to
-move, Shift + drag to turn, and Ctrl + wheel to zoom.
+| | Touch | Mouse |
+|---|---|---|
+| A room's lights and readings | Tap it | Click it |
+| Zoom | Pinch | Ctrl + wheel |
+| Turn | Twist | Shift + drag |
+| Move | Drag with two fingers | Drag |
+| Next floor | Swipe | The buttons at the top |
 
-<details>
-<summary><b>Options in YAML</b></summary>
-<br>
+## Options
 
 The setup screen writes these for you.
 
@@ -79,11 +95,7 @@ The setup screen writes these for you.
 | `rooms[].lights`, `temperature`, `humidity`, `motion`, `media` | Your own entities instead of the area's |
 | `rooms[].exclude` | Entities of the area to leave out |
 
-</details>
-
-<details>
-<summary><b>Good to know</b></summary>
-<br>
+## Good to know
 
 - Changed your rooms? Press **Read the map again**. Names, areas, doors and what you drew or erased stay.
 - Two rooms side by side in the same map colour are read as one. Draw a box over one of them to split it.
@@ -94,21 +106,24 @@ The setup screen writes these for you.
 - The vacuum moves each time Home Assistant gets a new map picture.
 - Without HACS: copy `dist/ha-vac-map.js` to `/config/www/` and add `/local/ha-vac-map.js` as a JavaScript module resource.
 
-</details>
+## Privacy
 
-<details>
-<summary><b>Development</b></summary>
-<br>
+Everything happens in your browser, with your own Home Assistant. Your map is never sent anywhere.
+
+## Development
 
 `npm ci`, then `npm test` for reading maps, `npm run demo` for the card on a made-up house, and
 `npm run build && pytest test_browser` for the browser tests. Commit `dist` with your change.
 
-</details>
-
 ## Help
 
-[Open an issue](https://github.com/papptronix/ha-vac-map/issues). A map shows the inside of your home, so only attach one if you're comfortable with everyone seeing it.
+[Open an issue](https://github.com/papptronix/ha-vac-map/issues). A map shows the inside of your home, so only attach one
+if you're comfortable with everyone seeing it. Found a security problem? See [SECURITY.md](SECURITY.md).
 
-Found a security problem? See [SECURITY.md](SECURITY.md).
+## Credits
 
-MIT License. Built with [three.js](https://threejs.org) and [Material Design Icons](https://pictogrammers.com).
+Built with [three.js](https://threejs.org) and [Material Design Icons](https://pictogrammers.com).
+
+## Licence
+
+MIT
