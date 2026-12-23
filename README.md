@@ -1,4 +1,4 @@
-<img src="docs/brand/logo@2x.png" alt="Vac Map" width="340">
+<img src="docs/banner.png" alt="Vac Map" width="100%">
 
 [![Release](https://img.shields.io/github/v/release/papptronix/ha-vac-map?color=c8922a&label=release)](https://github.com/papptronix/ha-vac-map/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/papptronix/ha-vac-map/total?color=c8922a)](https://github.com/papptronix/ha-vac-map/releases)
